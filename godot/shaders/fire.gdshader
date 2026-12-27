@@ -30,6 +30,6 @@ void fragment() {
 		float heat = clamp(t.r * f * 1.5, 0.0, 1.0);
 		vec3 c = mix(vec3(0.9, 0.06, 0.005), vec3(1.0, 0.36, 0.05), smoothstep(0.15, 0.55, heat));
 		c = mix(c, vec3(1.0, 0.78, 0.42), smoothstep(0.55, 1.0, heat));
-		ALBEDO = c * COLOR.rgb * t.a * (0.12 + heat * heat * 1.5) * smoothstep(0.0, 0.5, f);
+		ALBEDO = c * COLOR.rgb * t.a * (0.12 + heat * heat * 1.5) * smoothstep(0.0, 0.5, f) * smoothstep(0.16, 0.48, heat); // no lingering red haze
 	}
 }

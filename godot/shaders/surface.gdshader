@@ -10,6 +10,7 @@ uniform float base_roughness = 0.44;
 uniform float base_metallic = 0.4;
 uniform float wet = 0.35;
 uniform bool burnt = false;
+uniform vec3 inner : source_color = vec3(0.0); // faint light from within, for ice
 instance uniform float hit : hint_range(0.0, 1.0) = 0.0;
 
 varying vec3 op;
@@ -36,7 +37,7 @@ void fragment() {
 	ALBEDO = col * (1.0 - up * 0.35);
 	ROUGHNESS = clamp(base_roughness + (0.5 - d.a) * 0.35 - up * 0.35, 0.08, 1.0);
 	METALLIC = base_metallic;
-	EMISSION = vec3(1.0, 0.55, 0.3) * hit;
+	EMISSION = vec3(1.0, 0.55, 0.3) * hit + inner * d.g;
 	if (burnt) {
 		float ember = smoothstep(0.74, 0.92, texture(detail, op.xz * 0.23 + 0.3).a * 0.55 + texture(detail, op.xy * 0.31).r * 0.6);
 		ALBEDO *= 0.10;

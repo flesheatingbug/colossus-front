@@ -107,6 +107,54 @@ func c(top: float, bottom: float, h: float, x: float, y: float, z: float, col: C
 	tube(top, bottom, h, Transform3D(Basis.from_euler(Vector3(-PI / 2, 0, 0)), Vector3(x, y, z)), col, sides)
 
 
+static var _noise: FastNoiseLite
+
+
+## Surface of revolution roughened by noise. profile holds (radius, height) from the bottom up.
+func lathe(profile: PackedVector2Array, sides: int, rough: float, tone: Callable, seed_at := 0.0, offset := Vector3.ZERO, lean := 0.0, flat := false) -> void:
+	if _noise == null:
+		_noise = FastNoiseLite.new()
+		_noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+		_noise.frequency = 0.55
+		_noise.fractal_octaves = 4
+	var rows := profile.size()
+	var pts := PackedVector3Array()
+	for i in rows:
+		var r := profile[i].x
+		var y := profile[i].y
+		for j in sides:
+			var a := TAU * j / sides
+			var d := Vector3(cos(a), 0, sin(a))
+			var big := _noise.get_noise_3d(d.x * 1.8 + seed_at, y * 0.5, d.z * 1.8)
+			var small := _noise.get_noise_3d(d.x * 6.0, y * 2.0 + seed_at, d.z * 6.0)
+			var k := 1.0 + (big * 1.1 + small * 0.5) * rough
+			pts.append(d * r * k + Vector3(y * lean, y + (big * rough * 0.7 if r > 0.02 else 0.0), 0) + offset)
+	var smooth := PackedVector3Array()
+	smooth.resize(pts.size())
+	var quad := func(i: int, j: int) -> Array:
+		var j2 := (j + 1) % sides
+		return [i * sides + j, i * sides + j2, (i + 1) * sides + j2, (i + 1) * sides + j]
+	var face := func(q: Array) -> Vector3:
+		return (pts[q[2]] - pts[q[0]]).cross(pts[q[1]] - pts[q[0]]) + (pts[q[3]] - pts[q[0]]).cross(pts[q[2]] - pts[q[0]])
+	if not flat:
+		for i in rows - 1:
+			for j in sides:
+				var q: Array = quad.call(i, j)
+				var n: Vector3 = face.call(q)
+				for v: int in q:
+					smooth[v] += n
+	for i in rows - 1:
+		for j in sides:
+			var q: Array = quad.call(i, j)
+			var fn: Vector3 = (face.call(q) as Vector3).normalized()
+			var n: Array = q.map(func(v: int) -> Vector3: return fn if flat else smooth[v].normalized())
+			var low: Color = tone.call(profile[i].y)
+			var high: Color = tone.call(profile[i + 1].y)
+			var col := low.lerp(high, 0.5)
+			_tri(pts[q[0]], pts[q[2]], pts[q[1]], n[0], n[2], n[1], col)
+			_tri(pts[q[0]], pts[q[3]], pts[q[2]], n[0], n[3], n[2], col)
+
+
 func commit(mesh: ArrayMesh, mat: Material) -> ArrayMesh:
 	if verts.is_empty():
 		return mesh

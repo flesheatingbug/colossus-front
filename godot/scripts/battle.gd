@@ -19,7 +19,8 @@ class Shot:
 	var speed := 0.0
 	var target: Mech
 
-var city := City.new()
+var field: Field
+var environment: Environment
 var fx := Fx.new()
 var camera := Camera3D.new()
 var mechs: Array[Mech] = []
@@ -43,20 +44,25 @@ var pad_aim := false
 var tracers: MultiMeshInstance3D
 var rockets: MultiMeshInstance3D
 var rain: GPUParticles3D
+var rain_height := 36.0
 
 
 func setup(options: Dictionary) -> void:
 	difficulty = options.get("difficulty", 1)
-	add_child(city)
-	city.generate(options.get("seed", randi()))
-	city.building_fell.connect(_on_building_fell)
+	var terrain: int = options.get("terrain", 4)
+	field = GameData.make_field(terrain)
+	add_child(field)
+	field.generate(options.get("seed", randi()))
+	field.building_fell.connect(_on_building_fell)
+	fx.rubble_tones = field.rubble_tones
 	add_child(fx)
 	var env := WorldEnvironment.new()
-	env.environment = Settings.make_environment()
+	environment = Settings.make_environment(terrain)
+	env.environment = environment
 	add_child(env)
-	add_child(Settings.make_moon())
+	add_child(Settings.make_moon(terrain))
 	_make_shots()
-	_make_rain()
+	_make_weather(terrain)
 	var mine: Array = options.get("mine", [3])
 	var foes: Array = options.get("foes", [3])
 	_line_up(mine, 0, GameData.EMPIRES[0].color)
@@ -69,14 +75,15 @@ func setup(options: Dictionary) -> void:
 	look = me.pos + Vector2(0, -8)
 	aim_point = me.pos + Vector2(0, -20)
 	_move_camera(1.0)
-	_say("Take the city", 2.4)
+	_say(field.goal, 2.4)
 
 
 func _line_up(list: Array, team: int, color: Color) -> void:
 	var s := 1.0 if team == 0 else -1.0
 	for i in list.size():
 		var m := Mech.new()
-		m.setup(list[i], team, color)
+		m.setup(list[i], team, color, field.home)
+		m.cooling *= field.cooling
 		var row := i / 5
 		var in_row := mini(5, list.size() - row * 5)
 		m.pos = Vector2((i % 5 - (in_row - 1) * 0.5) * 15.0, s * (City.HALF.y - 15.0 + row * 9.0))
@@ -120,31 +127,54 @@ func _make_shots() -> void:
 	rockets = make.call(g.commit(ArrayMesh.new(), Mats.named("metal")), 120)
 
 
-func _make_rain() -> void:
+func _make_weather(terrain: int) -> void:
+	# [count, lifetime, size, colour, slowest, fastest, spread, direction]
+	var kinds := {
+		4: [2600, 0.8, Vector2(0.025, 1.5), Color(0.7, 0.8, 1.0, 0.16), 44, 54, 1.5, Vector3(0.12, -1, 0.05)],
+		0: [2200, 7.0, Vector2(0.13, 0.13), Color(0.85, 0.92, 1.0, 0.75), 4, 8, 22, Vector3(0.5, -1, 0.2)],
+		3: [700, 6.0, Vector2(0.10, 0.10), Color(5.0, 1.0, 0.16, 1.0), 1.5, 4, 40, Vector3(0.3, 1, 0.1)],
+		1: [90, 7.0, Vector2(0.12, 0.12), Color(2.2, 3.0, 0.7, 1.0), 0.3, 1.0, 180, Vector3(0, 1, 0)],
+	}
+	if not kinds.has(terrain):
+		return
+	var k: Array = kinds[terrain]
 	rain = GPUParticles3D.new()
-	rain.amount = [500, 1400, 2600][Settings.quality]
-	rain.lifetime = 0.8
-	rain.preprocess = 1.0
-	rain.visibility_aabb = AABB(Vector3(-60, -40, -60), Vector3(120, 80, 120))
+	rain.amount = maxi(20, int(k[0] * [0.2, 0.55, 1.0][Settings.quality]))
+	rain.lifetime = k[1]
+	rain.preprocess = k[1]
+	rain.visibility_aabb = AABB(Vector3(-70, -60, -70), Vector3(140, 120, 140))
+	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var low := terrain == 3 or terrain == 1
 	var p := ParticleProcessMaterial.new()
 	p.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(48, 2, 40)
-	p.direction = Vector3(0.12, -1, 0.05)
-	p.spread = 1.5
-	p.initial_velocity_min = 44
-	p.initial_velocity_max = 54
+	p.emission_box_extents = Vector3(50, 3 if low else 2, 42)
+	p.direction = k[7]
+	p.spread = k[6]
+	p.initial_velocity_min = k[4]
+	p.initial_velocity_max = k[5]
 	p.gravity = Vector3.ZERO
+	if terrain != 4:
+		p.turbulence_enabled = true
+		p.turbulence_noise_strength = 1.2
+		p.turbulence_noise_scale = 3.0
+		p.scale_min = 0.4
+		p.scale_max = 1.2
 	rain.process_material = p
 	var q := QuadMesh.new()
-	q.size = Vector2(0.025, 1.5)
+	q.size = k[2]
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(0.7, 0.8, 1.0, 0.16)
+	m.albedo_color = k[3]
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if terrain == 4:
+		rain.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Y_TO_VELOCITY
+	else:
+		m.albedo_texture = load("res://assets/textures/glow.png")
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	q.material = m
 	rain.draw_pass_1 = q
-	rain.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Y_TO_VELOCITY
+	rain_height = 1.5 if low else 36.0
 	add_child(rain)
 
 
@@ -201,7 +231,7 @@ func hurt(m: Mech, amount: float, by: Mech) -> void:
 		return
 	m.armour -= amount * (by.damage_scale if by else 1.0)
 	m.hit_glow = minf(0.12, m.hit_glow + amount * 0.008)
-	var at := Vector3(m.pos.x, 2.0, m.pos.y)
+	var at := field.on_ground(m.pos, 2.0)
 	if m == me and amount > 2.0:
 		Sfx.play("hurt", clampf(amount / 22.0, 0.25, 1.0))
 		pain = minf(1.0, pain + amount / 45.0)
@@ -225,7 +255,7 @@ func hurt(m: Mech, amount: float, by: Mech) -> void:
 
 
 func explode(p: Vector2, size: float) -> void:
-	fx.boom(Vector3(p.x, 1.0, p.y), size)
+	fx.boom(field.on_ground(p, 1.0), size)
 	shake = minf(2.4, shake + size * 0.15 * clampf(1.4 - me.pos.distance_to(p) / 45.0, 0.0, 1.0))
 	Sfx.at("bigboom" if size > 6.0 else "boom", Vector3(p.x, 1, p.y), minf(1.0, 0.35 + size / 9.0))
 
@@ -233,6 +263,9 @@ func explode(p: Vector2, size: float) -> void:
 func splash(p: Vector2, weapon: Dictionary, team: int, by: Mech) -> void:
 	var r: float = weapon.splash
 	explode(p, r)
+	if r > 5.0 and field is Arctic and field.hazard(p) == Field.ICE:
+		(field as Arctic).break_ice(p)
+		Sfx.at("crack", field.on_ground(p))
 	for m in enemies_of(team):
 		var d := m.pos.distance_to(p) - m.radius
 		if d < r:
@@ -240,7 +273,7 @@ func splash(p: Vector2, weapon: Dictionary, team: int, by: Mech) -> void:
 	var seen := {}
 	for x in [-1, 0, 1]:
 		for y in [-1, 0, 1]:
-			for o: Obstacle in city.near(p + Vector2(x, y) * r * 0.7):
+			for o: Obstacle in field.near(p + Vector2(x, y) * r * 0.7):
 				if not seen.has(o):
 					seen[o] = true
 					if not o.dead and o.holds(p, r * 0.8):
@@ -248,19 +281,19 @@ func splash(p: Vector2, weapon: Dictionary, team: int, by: Mech) -> void:
 
 
 func hit_obstacle(o: Obstacle, amount: float, hot := false) -> void:
-	if o.dead:
+	if o.dead or o.kind == "cone":
 		return
 	o.armour -= amount
 	if hot and o.kind == "tree" and o.burning <= 0.0 and randf() < 0.35:
 		o.burning = randf_range(3, 5)
 		burning.append(o)
 	if o.armour > 0.0:
-		city.show_damage(o)
+		field.show_damage(o)
 		return
-	var at := Vector3(o.pos.x, 0.6, o.pos.y)
+	var at := field.on_ground(o.pos, 0.6)
 	match o.kind:
 		"building":
-			city.collapse(o)
+			field.collapse(o)
 			return
 		"fuel":
 			o.dead = true
@@ -277,6 +310,14 @@ func hit_obstacle(o: Obstacle, amount: float, hot := false) -> void:
 			Sfx.at("clang", at)
 			if hot:
 				explode(o.pos, 3.2)
+		"ice", "basalt", "mesa", "cactus":
+			o.dead = true
+			o.node.queue_free()
+			var tone := field.dust if o.kind != "cactus" else Color(0.2, 0.26, 0.12)
+			fx.puff(at + Vector3.UP, 10 if o.kind != "cactus" else 3, 1.5, 0.3, 5.0, tone)
+			if o.kind != "cactus":
+				fx.debris(at + Vector3.UP, Vector3(1.2, 2.5, 1.2), 16 if o.kind == "mesa" else 8, 6.0)
+				Sfx.at("crack" if o.kind == "ice" else "crumble", at, 0.8)
 		"tree":
 			o.dead = true
 			var dir := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
@@ -285,7 +326,7 @@ func hit_obstacle(o: Obstacle, amount: float, hot := false) -> void:
 			var tw := create_tween()
 			tw.tween_method(func(k: float) -> void: node.quaternion = Quaternion(dir, k * 1.45) * from, 0.0, 1.0, 0.8).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 			fx.puff(at, 5, 0.8, 0.2)
-	city.reweigh(o)
+	field.reweigh(o)
 
 
 func _on_building_fell(o: Obstacle) -> void:
@@ -328,8 +369,7 @@ func fire(m: Mech, slot: int, at: Vector2) -> void:
 			var d := clampf(m.pos.distance_to(at), 8.0, w.range)
 			var land := m.pos + f * d + (Vector2.ZERO if m == me else Vector2.from_angle(randf() * TAU) * randf() * 4.0)
 			var t := d / float(w.speed) + 0.3
-			var s := _shot(m, w, from + Vector3.UP, t)
-			s.vel = Vector3((land.x - s.at.x) / t, (-s.at.y + 15.0 * t * t) / t, (land.y - s.at.z) / t)
+			lob(from + Vector3.UP, land, t, w, m.team, m)
 		_:
 			var best: Mech = null
 			if w.kind == "missile":
@@ -351,12 +391,18 @@ func fire(m: Mech, slot: int, at: Vector2) -> void:
 				s.target = best
 
 
+func lob(from: Vector3, land: Vector2, time: float, w: Dictionary, team: int, by: Mech) -> void:
+	var s := _shot(by, w, from, time)
+	s.team = team
+	s.vel = Vector3((land.x - from.x) / time, (field.height(land) - from.y + 15.0 * time * time) / time, (land.y - from.z) / time)
+
+
 func _shot(m: Mech, w: Dictionary, from: Vector3, life: float) -> Shot:
 	var s := Shot.new()
 	s.kind = w.kind
 	s.weapon = w
 	s.owner = m
-	s.team = m.team
+	s.team = m.team if m else -1
 	s.at = from
 	s.life = life
 	if shots.size() < 400:
@@ -374,7 +420,7 @@ func _rail(m: Mech, w: Dictionary, from: Vector3, f: Vector2) -> void:
 	var s := 1.0
 	var seen := {}
 	while s < length:
-		var o := city.hit(m.pos + f * s)
+		var o := field.hit(m.pos + f * s)
 		if o and not seen.has(o):
 			seen[o] = true
 			hits.append([s, o])
@@ -477,18 +523,18 @@ func _walk_towards(m: Mech, to: Vector2, delta: float) -> Vector2:
 	m.path_time -= delta
 	if m.path_time <= 0.0:
 		m.path_time = randf_range(0.22, 0.4)
-		m.path_dir = city.route(m.pos, to)
+		m.path_dir = field.route(m.pos, to)
 	return m.path_dir
 
 
 func _tramples(m: Mech, o: Obstacle) -> bool:
-	return o.kind == "car" or (o.kind == "tree" and float(m.kind.scale) > 1.1)
+	return o.kind == "car" or o.kind == "cactus" or (o.kind == "tree" and float(m.kind.scale) > 1.1)
 
 
 func _in_front(m: Mech, dir: Vector2) -> Obstacle:
 	for reach: float in [2.2, 4.4]:
 		var p := m.pos + dir * (m.radius * 0.6 + reach)
-		for o: Obstacle in city.near(p):
+		for o: Obstacle in field.near(p):
 			if not o.dead and not _tramples(m, o) and o.holds(p, 1.0):
 				return o
 	return null
@@ -508,7 +554,7 @@ func _think(m: Mech, delta: float) -> Vector2:
 		if randf() < 0.18:
 			m.strafe *= -1.0
 		if m.target:
-			m.blocked_by = city.blocker(m.pos, m.target.pos, m.target.radius)
+			m.blocked_by = field.blocker(m.pos, m.target.pos, m.target.radius)
 		m.aim_error = randf_range(-1, 1) * (0.06 if m.team == 0 else [0.13, 0.07, 0.035][difficulty])
 	var foe := m.target
 	if foe == null:
@@ -517,7 +563,9 @@ func _think(m: Mech, delta: float) -> Vector2:
 	var dist := maxf(to.length(), 0.1)
 	var u := to / dist
 	var best_range: float = m.kind.preferred
-	var sees := m.blocked_by == null
+	var sees := m.blocked_by == null and (field.storm <= 0.0 or dist < 30.0)
+	if field.storm > 0.0:
+		best_range = minf(best_range, 26.0)
 	var w0 := m.weapon(0)
 	var w1 := m.weapon(1)
 	var heat_max: float = m.kind.heat
@@ -537,6 +585,9 @@ func _think(m: Mech, delta: float) -> Vector2:
 	elif sees and dist < best_range * 1.15 + foe.radius:
 		var go := 1.0 if dist > best_range else (-1.0 if dist < best_range * 0.55 else 0.0)
 		move = u * go + Vector2(u.y, -u.x) * m.strafe * 0.55
+		if move.length() > 0.1 and field.is_bad(m.pos + move.normalized() * 5.0, float(m.kind.scale) > 1.1):
+			m.strafe *= -1.0
+			move = Vector2.ZERO
 	else:
 		move = _walk_towards(m, foe.pos, delta)
 		wall = _in_front(m, move)
@@ -558,7 +609,7 @@ func _think(m: Mech, delta: float) -> Vector2:
 				fire(m, 0, lead)
 			if dist < float(w1.range) and m.heat + float(w1.heat) < heat_max * 0.85:
 				fire(m, 1, lead)
-	elif wall:
+	elif wall and wall.kind != "cone":
 		var a := _angle(wall.pos - m.pos)
 		m.turn_to(a, delta)
 		if wall.kind == "fuel" and wall.pos.distance_to(m.pos) < 13.0:
@@ -569,7 +620,7 @@ func _think(m: Mech, delta: float) -> Vector2:
 			fire(m, 0, wall.pos)
 	else:
 		m.turn_to(angle if dist < 45.0 else (_angle(move) if move != Vector2.ZERO else m.aim), delta)
-		if w1.kind == "lob" and dist < float(w1.range) * 0.9 and cool and absf(angle_difference(m.aim, angle)) < 0.2:
+		if w1.kind == "lob" and field.storm <= 0.0 and dist < float(w1.range) * 0.9 and cool and absf(angle_difference(m.aim, angle)) < 0.2:
 			fire(m, 1, lead)
 	return move
 
@@ -585,13 +636,14 @@ func step(delta: float) -> void:
 		return
 	if over <= 0.0:
 		time_left -= delta
+	field.tick(delta, self)
 	for m in mechs:
 		if m.alive:
 			_step_mech(m, delta)
 		elif m.wreck_time > 0.0:
 			m.wreck_time -= delta
 			if randf() < delta * 15.0:
-				var p := Vector3(m.pos.x + randf_range(-1, 1), 1.4, m.pos.y + randf_range(-1, 1))
+				var p := Vector3(m.pos.x + randf_range(-1, 1), m.ground + 1.4, m.pos.y + randf_range(-1, 1))
 				fx.flame(p, Vector3(0, randf_range(1, 3), 0), randf_range(0.8, 1.4) * float(m.kind.scale))
 				fx.smoke(p + Vector3.UP, 1.1 * float(m.kind.scale), 0.05, 3.5)
 	_separate()
@@ -618,14 +670,16 @@ func _burn(i: int, delta: float) -> void:
 	var o := burning[i]
 	o.burning -= delta
 	var at := Vector3(o.pos.x, randf_range(1.5, 5), o.pos.y)
-	if randf() < delta * 26.0:
-		fx.flame(at + Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)), Vector3(0, randf_range(2, 4), 0), randf_range(1.0, 2.0))
-	if randf() < delta * 6.0:
-		fx.smoke(at + Vector3.UP * 2, 1.4, 0.06, 4.0)
+	if randf() < delta * 40.0:
+		fx.emit("fire", at + Vector3(randf_range(-1.2, 1.2), 0, randf_range(-1.2, 1.2)), Vector3(0, randf_range(2, 5), 0), randf_range(1.2, 2.4), Color(2.4, 2.0, 1.6), 1.0, -4.0)
+	if randf() < delta * 2.2:
+		fx.smoke(at + Vector3.UP * 4, 1.3, 0.12, 5.0)
+	if randf() < delta * 5.0:
+		fx.flash(at, randf_range(2.5, 5.0), 13.0, 0.35, Color(1.0, 0.45, 0.14))
 	if not o.dead:
 		(o.node as MeshInstance3D).set_instance_shader_parameter("char_amount", clampf(1.0 - o.burning / 4.0, 0.0, 1.0))
 		if randf() < delta * 0.6:
-			for n: Obstacle in city.near(o.pos):
+			for n: Obstacle in field.near(o.pos):
 				if n.kind == "tree" and not n.dead and n.burning <= 0.0 and n.pos.distance_to(o.pos) < 7.0 and randf() < 0.35:
 					n.burning = randf_range(3, 5)
 					burning.append(n)
@@ -649,14 +703,54 @@ func _step_mech(m: Mech, delta: float) -> void:
 		if over <= 0.0 or (m.team == 0) == won:
 			move = _read_player(delta) if m == me and not autopilot else _think(m, delta)
 		m.heat = maxf(0.0, m.heat - m.cooling * 0.55 * delta)
+	var pace := m.speed
+	var hold_on := field.grip
+	var under := field.hazard(m.pos)
+	var heavy := float(m.kind.scale) > 1.1
+	m.ground = lerpf(m.ground, field.height(m.pos), 1.0 - exp(-delta * 14.0))
+	var here := Vector3(m.pos.x, m.ground + 0.4, m.pos.y)
+	match under:
+		Field.LAVA:
+			m.heat += 30.0 * delta
+			pace *= 0.65
+			if m.shut_down or m.heat > limit * 0.9:
+				hurt(m, 16.0 * delta, null)
+			if randf() < delta * 18.0:
+				fx.flame(here, Vector3(randf_range(-2, 2), randf_range(2, 5), randf_range(-2, 2)), 0.8)
+			_warn_me(m, under, "Lava: heat rising")
+		Field.RUBBLE:
+			pace *= 0.72
+		Field.QUICKSAND:
+			pace *= 0.34
+			if randf() < delta * 9.0:
+				fx.puff(here, 1, 0.8, 0.3, 2.0, field.dust)
+			_warn_me(m, under, "Quicksand")
+		Field.BOG:
+			pace *= 0.6
+			m.heat = maxf(0.0, m.heat - 5.0 * delta)
+		Field.ICE:
+			hold_on = 1.1
+			if heavy and (field as Arctic).load_ice(m.pos, delta * float(m.kind.scale)):
+				Sfx.at("crack", here)
+				for i in 16:
+					fx.emit("spark", here, Vector3(randf_range(-6, 6), randf_range(3, 10), randf_range(-6, 6)), randf_range(0.15, 0.4), Color(0.25, 0.4, 0.5), 1.0, 16.0)
+				_warn_me(m, under, "The ice gives way")
+		Field.WATER:
+			pace *= 0.42
+			m.heat = maxf(0.0, m.heat - 30.0 * delta)
+			hurt(m, 9.0 * delta, null)
+			if randf() < delta * 14.0:
+				fx.puff(here, 1, 0.8, 0.7, 3.0)
+	m.last_hazard = under
+	if not m.alive:
+		return
 	if m.heat >= limit and not m.shut_down:
 		m.shut_down = true
 		m.heat = limit
 		if m == me:
 			_say("Overheated")
 			Sfx.play("hot")
-	var pace := m.speed * (0.72 if city.on_rubble(m.pos) else 1.0)
-	m.vel += (move.limit_length(1.0) * pace - m.vel) * (1.0 - exp(-delta * 7.0))
+	m.vel += (move.limit_length(1.0) * pace - m.vel) * (1.0 - exp(-delta * hold_on))
 	m.pos = (m.pos + m.vel * delta).clamp(-City.HALF + Vector2(2, 2), City.HALF - Vector2(2, 2))
 	var going := m.vel.length()
 	if going > 0.6:
@@ -664,16 +758,19 @@ func _step_mech(m: Mech, delta: float) -> void:
 	var before := floori(m.stride / PI)
 	m.stride += going * delta * 0.62 / float(m.kind.scale)
 	if floori(m.stride / PI) != before:
-		var foot := Vector3(m.pos.x, 0.2, m.pos.y)
-		fx.puff(foot, 1.5, 0.5, 0.25, 1.5)
+		var foot := Vector3(m.pos.x, m.ground + 0.2, m.pos.y)
+		fx.puff(foot, 1.5, 0.6, 0.25, 1.5, field.dust)
+		if field.footprints > 0.0 and under in [Field.SAFE, Field.TRAIL, Field.BOG]:
+			var out := Vector2(cos(m.facing), -sin(m.facing)) * m.radius * 0.45 * (1.0 if floori(m.stride / PI) % 2 == 0 else -1.0)
+			fx.footprint(field.on_ground(m.pos + out), m.facing, 1.5 * m.size, field.footprints)
 		Sfx.at("stomp", foot, float(m.kind.scale) * (0.65 if m == me else 0.4))
 		if m == me and float(m.kind.scale) > 1.0:
 			shake = minf(1.0, shake + 0.06 * float(m.kind.scale))
-	var lamp := city.topple(m.pos, m.radius * 0.8, m.vel)
+	var lamp := field.topple(m.pos, m.radius * 0.8, m.vel)
 	if lamp != Vector2.INF:
 		fx.sparks(Vector3(lamp.x, 3.5, lamp.y), 22, 9.0, Color(1.0, 0.75, 0.4))
 		Sfx.at("clang", Vector3(lamp.x, 1, lamp.y))
-	for o: Obstacle in city.near(m.pos):
+	for o: Obstacle in field.near(m.pos):
 		if o.dead:
 			continue
 		var r := minf(m.radius, 2.0)
@@ -707,6 +804,11 @@ func _step_mech(m: Mech, delta: float) -> void:
 			hit_obstacle(o, 130.0 * delta)
 
 
+func _warn_me(m: Mech, code: int, text: String) -> void:
+	if m == me and m.last_hazard != code:
+		_say(text, 1.6)
+
+
 func _separate() -> void:
 	for i in mechs.size():
 		for j in range(i + 1, mechs.size()):
@@ -729,8 +831,10 @@ func _step_shot(s: Shot, delta: float) -> bool:
 	if s.kind == "lob":
 		s.vel.y -= 30.0 * delta
 		s.at += s.vel * delta
+		if s.weapon.has("rock"):
+			fx.emit("fire", s.at, -s.vel * 0.1, 1.1, Color.WHITE, 1.0, 0.0)
 		if randf() < delta * 40.0:
-			fx.smoke(s.at, 0.5, 0.3, 0.2)
+			fx.smoke(s.at, 0.8 if s.weapon.has("rock") else 0.5, 0.12 if s.weapon.has("rock") else 0.3, 0.2)
 		if done:
 			splash(Vector2(s.at.x, s.at.z), s.weapon, s.team, s.owner)
 		return done
@@ -738,7 +842,7 @@ func _step_shot(s: Shot, delta: float) -> bool:
 		if s.target and s.target.alive:
 			s.angle += clampf(angle_difference(s.angle, _angle(s.target.pos - Vector2(s.at.x, s.at.z))), -2.6 * delta, 2.6 * delta)
 		s.vel = Vector3(sin(s.angle), 0, cos(s.angle)) * s.speed
-		s.at.y += (1.8 - s.at.y) * delta * 1.5
+		s.at.y += (field.height(Vector2(s.at.x, s.at.z)) + 1.8 - s.at.y) * delta * 1.5
 		var back := s.at - s.vel.normalized() * 0.8
 		fx.emit("fire", back, -s.vel * 0.1, 0.34, Color(0.8, 0.8, 0.8), 2.0, 0.0)
 		if randf() < delta * 45.0:
@@ -758,7 +862,7 @@ func _step_shot(s: Shot, delta: float) -> bool:
 				else:
 					fx.sparks(s.at, 7 if s.weapon.has("big") else 3, 10.0)
 			return true
-	var o := city.hit(p)
+	var o := field.hit(p)
 	if o:
 		if s.weapon.has("splash"):
 			splash(p, s.weapon, s.team, s.owner)
@@ -821,7 +925,8 @@ func _move_camera(k: float) -> void:
 	var jolt := Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * shake * 0.8
 	camera.position = Vector3(look.x, 53.0 * zoom, look.y + 29.0 * zoom) + jolt
 	camera.look_at(Vector3(look.x + jolt.x, 0, look.y - 1.0 + jolt.z))
-	rain.position = Vector3(look.x, 36.0 * zoom, look.y + 14.0 * zoom)
+	if rain:
+		rain.position = Vector3(look.x, rain_height * (zoom if rain_height > 5.0 else 1.0), look.y + (14.0 * zoom if rain_height > 5.0 else 0.0))
 
 
 func _exit_tree() -> void:

@@ -35,21 +35,32 @@ func apply() -> void:
 	Sfx.set_enabled(sound, music)
 
 
+## Light and air for each terrain, in the order of GameData.TERRAINS.
+const MOODS: Array[Dictionary] = [
+	{"top": Color(0.010, 0.022, 0.045), "horizon": Color(0.05, 0.09, 0.13), "ambient": Color(0.50, 0.56, 0.66), "ambient_energy": 0.27, "fog": Color(0.07, 0.10, 0.14), "density": 0.003, "sun": Color(0.84, 0.90, 1.0), "energy": 0.55, "angle": Vector3(-44, -38, 0)},
+	{"top": Color(0.008, 0.016, 0.022), "horizon": Color(0.04, 0.06, 0.06), "ambient": Color(0.46, 0.52, 0.50), "ambient_energy": 0.34, "fog": Color(0.05, 0.07, 0.07), "density": 0.004, "sun": Color(0.86, 0.92, 1.0), "energy": 1.15, "angle": Vector3(-50, -46, 0)},
+	{"top": Color(0.03, 0.025, 0.05), "horizon": Color(0.30, 0.13, 0.06), "ambient": Color(0.50, 0.48, 0.56), "ambient_energy": 0.32, "fog": Color(0.16, 0.10, 0.07), "density": 0.003, "sun": Color(1.0, 0.80, 0.60), "energy": 0.95, "angle": Vector3(-28, -58, 0)},
+	{"top": Color(0.020, 0.008, 0.010), "horizon": Color(0.20, 0.05, 0.02), "ambient": Color(0.52, 0.48, 0.52), "ambient_energy": 0.42, "fog": Color(0.10, 0.04, 0.03), "density": 0.004, "sun": Color(0.92, 0.88, 0.96), "energy": 0.75, "angle": Vector3(-50, -40, 0)},
+	{"top": Color(0.012, 0.018, 0.035), "horizon": Color(0.10, 0.075, 0.07), "ambient": Color(0.44, 0.47, 0.54), "ambient_energy": 0.23, "fog": Color(0.05, 0.055, 0.07), "density": 0.0022, "sun": Color(0.74, 0.82, 1.0), "energy": 0.55, "angle": Vector3(-52, -42, 0)},
+]
+
+
 ## Night sky, fog and post effects. Used by the battle and the title screen.
-func make_environment() -> Environment:
+func make_environment(terrain := 4) -> Environment:
+	var mood := MOODS[terrain]
 	var env := Environment.new()
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.012, 0.018, 0.035)
-	sky_mat.sky_horizon_color = Color(0.10, 0.075, 0.07)
-	sky_mat.ground_horizon_color = Color(0.08, 0.06, 0.055)
+	sky_mat.sky_top_color = mood.top
+	sky_mat.sky_horizon_color = mood.horizon
+	sky_mat.ground_horizon_color = mood.horizon
 	sky_mat.ground_bottom_color = Color(0.01, 0.01, 0.012)
 	sky_mat.sky_curve = 0.12
 	env.sky = Sky.new()
 	env.sky.sky_material = sky_mat
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.44, 0.47, 0.54)
-	env.ambient_light_energy = 0.23
+	env.ambient_light_color = mood.ambient
+	env.ambient_light_energy = mood.ambient_energy
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 1.15
@@ -60,9 +71,9 @@ func make_environment() -> Environment:
 	env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.05, 0.055, 0.07)
+	env.fog_light_color = mood.fog
 	env.fog_light_energy = 0.6
-	env.fog_density = 0.0022
+	env.fog_density = mood.density
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.06
 	env.adjustment_saturation = 1.05
@@ -79,11 +90,12 @@ func make_environment() -> Environment:
 	return env
 
 
-func make_moon() -> DirectionalLight3D:
+func make_moon(terrain := 4) -> DirectionalLight3D:
+	var mood := MOODS[terrain]
 	var moon := DirectionalLight3D.new()
-	moon.rotation_degrees = Vector3(-52, -42, 0)
-	moon.light_color = Color(0.74, 0.82, 1.0)
-	moon.light_energy = 0.55
+	moon.rotation_degrees = mood.angle
+	moon.light_color = mood.sun
+	moon.light_energy = mood.energy
 	moon.light_volumetric_fog_energy = 0.25
 	moon.shadow_enabled = true
 	moon.directional_shadow_max_distance = 150.0

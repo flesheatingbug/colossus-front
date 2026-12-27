@@ -1,8 +1,8 @@
 extends Node
 ## Sound effects with position, plus music that ducks under the biggest blasts.
 
-const LEVEL := {"mg": 0.42, "ac": 0.75, "shot": 0.85, "pulse": 0.5, "flame": 0.34, "rail": 0.95, "srm": 0.55, "lrm": 0.6, "mortar": 0.85, "boom": 0.95, "bigboom": 1.15, "crumble": 0.9, "stomp": 0.5, "clang": 0.3, "hurt": 0.75, "kill": 1.1, "hot": 0.4, "ui": 0.25, "order": 0.28, "door": 0.75}
-const DUCK := ["bigboom", "kill", "rail", "crumble"]
+const LEVEL := {"mg": 0.42, "ac": 0.75, "shot": 0.85, "pulse": 0.5, "flame": 0.34, "rail": 0.95, "srm": 0.55, "lrm": 0.6, "mortar": 0.85, "boom": 0.95, "bigboom": 1.15, "crumble": 0.9, "stomp": 0.5, "clang": 0.3, "hurt": 0.75, "kill": 1.1, "hot": 0.4, "ui": 0.25, "order": 0.28, "door": 0.75, "crack": 0.85, "erupt": 1.1, "wind": 0.55}
+const DUCK := ["bigboom", "kill", "rail", "crumble", "erupt"]
 
 var bank := {}
 var last := {}

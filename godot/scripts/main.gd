@@ -14,7 +14,7 @@ var ui := CanvasLayer.new()
 var battle: Battle
 var backdrop: Node3D
 var menu: Control
-var options := {"machine": 3, "allies": 2, "foes": 3, "difficulty": 1}
+var options := {"machine": 3, "allies": 2, "foes": 3, "difficulty": 1, "terrain": 4}
 
 
 func _ready() -> void:
@@ -89,7 +89,7 @@ func show_title() -> void:
 	if backdrop == null:
 		_make_backdrop()
 	menu = _box(Vector2(64, 0), 460)
-	var col := menu.get_child(0) as VBoxContainer
+	var col := menu.get_child(1) as VBoxContainer
 	var title := Label.new()
 	title.text = "Colossus\nFront"
 	title.add_theme_font_size_override("font_size", 92)
@@ -101,6 +101,15 @@ func show_title() -> void:
 	_choice(col, "Your machine", machines, options.machine, func(i: int) -> void:
 		options.machine = i
 		_show_machine())
+	var note := Label.new()
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 17)
+	note.add_theme_color_override("font_color", Color("#e2c98c"))
+	note.text = GameData.TERRAINS[options.terrain].note
+	_choice(col, "Terrain", GameData.TERRAINS.map(func(t: Dictionary) -> String: return t.name), options.terrain, func(i: int) -> void:
+		options.terrain = i
+		note.text = GameData.TERRAINS[i].note)
+	col.add_child(note)
 	_choice(col, "Allies", ["None", "1", "2", "3", "4", "5", "6", "7", "8", "9"], options.allies, func(i: int) -> void: options.allies = i)
 	_choice(col, "Enemies", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], options.foes - 1, func(i: int) -> void: options.foes = i + 1)
 	_choice(col, "Difficulty", ["Recruit", "Commander", "Warlord"], options.difficulty, func(i: int) -> void: options.difficulty = i)
@@ -109,7 +118,7 @@ func show_title() -> void:
 		Settings.save()
 		backdrop.queue_free()
 		_make_backdrop())
-	_button(col, "Start city battle", start_battle, true)
+	_button(col, "Start battle", start_battle, true)
 	_sound_buttons(col)
 	_button(col, "Quit", func() -> void: get_tree().quit())
 
@@ -132,7 +141,7 @@ func start_battle() -> void:
 	battle = Battle.new()
 	battle.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(battle)
-	battle.setup({"mine": mine, "foes": foes, "difficulty": options.difficulty})
+	battle.setup({"mine": mine, "foes": foes, "difficulty": options.difficulty, "terrain": options.terrain})
 	var hud := Hud.new()
 	hud.battle = battle
 	battle.finished.connect(_on_finished)
@@ -286,6 +295,18 @@ func _box(at: Vector2, width: float, centred := false) -> Control:
 	col.grow_vertical = Control.GROW_DIRECTION_BOTH
 	if not centred:
 		col.offset_left = at.x
+		var fade := Gradient.new()
+		fade.set_color(0, Color(0.01, 0.012, 0.02, 0.94))
+		fade.set_color(1, Color(0.01, 0.012, 0.02, 0.0))
+		fade.set_offset(0, 0.45)
+		var shade := TextureRect.new()
+		shade.texture = GradientTexture2D.new()
+		(shade.texture as GradientTexture2D).gradient = fade
+		shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+		shade.offset_right = width * 1.75
+		holder.add_child(shade)
 	holder.add_child(col)
 	ui.add_child(holder)
 	return holder

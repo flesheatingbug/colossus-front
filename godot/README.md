@@ -1,6 +1,6 @@
 # Colossus Front, desktop version
 
-A rebuild of the game in [Godot](https://godotengine.org) 4.8, with no browser needed. This first version is one city battle in the rain: pick a machine, allies and enemies, then fight from opposite ends of the city.
+A rebuild of the game in [Godot](https://godotengine.org) 4.8, with no browser needed. It has single battles on all five terrains: pick a machine, terrain, allies and enemies, then fight from opposite ends of the field. The campaign map is still to come.
 
 ## Run it
 
@@ -30,6 +30,14 @@ It needs a graphics card with Vulkan. If it runs slowly, lower **Graphics** on t
 | Pause | P or Esc | Start |
 | Full screen | F11 | |
 
+## Terrain
+
+- **Volcano**: lava overheats machines and burns them once they are hot. Cones erupt every so often; get out of the red rings.
+- **Forest**: small machines squeeze between trees, heavy ones trample them, and fire spreads. Enemies far off are not on radar.
+- **Desert**: mesas block shots, quicksand slows you to a crawl, and sandstorms blind radar and shorten everyone's sight.
+- **Arctic**: snow is slippery, and frozen lakes break under heavy machines or big blasts. Cold water does damage but cools you.
+- **City**: rain, streets and buildings, as below.
+
 ## City rules
 
 - Buildings stop shots until they are worn down and collapse. Their lights go out as they weaken.
@@ -43,16 +51,20 @@ It needs a graphics card with Vulkan. If it runs slowly, lower **Graphics** on t
 | Path | What it holds |
 |---|---|
 | `scripts/battle.gd` | Movement, weapons, heat, enemy decisions, camera |
-| `scripts/city.gd` | City layout, buildings, pathfinding, collapse |
+| `scripts/field.gd` | What all terrains share: obstacles, hazards, ground height, pathfinding |
+| `scripts/city.gd` | City layout, buildings and how they collapse |
+| `scripts/wild.gd` | Ground, stones and edges for the open terrains |
+| `scripts/volcano.gd`, `forest.gd`, `desert.gd`, `arctic.gd` | Each terrain's layout and tricks |
+| `scripts/props.gd` | Trees, rocks, ice, cars and tanks |
 | `scripts/mech.gd` | Machine body and animation |
 | `scripts/fx.gd` | Smoke, fire, sparks, scorch marks, falling debris |
 | `scripts/game_data.gd` | Machine and weapon numbers |
 | `assets/data/machines.json` | The shape of each machine, part by part |
 | `shaders/` | Armour, building walls, wet streets, smoke and fire |
 
-To check the rules without graphics, run some battles at full speed:
+To check the rules without graphics, run battles on every terrain at full speed:
 
-    godot --headless --path godot res://tests/simulate.tscn -- 5
+    godot --headless --path godot res://tests/simulate.tscn -- 2
 
 ## Credits
 

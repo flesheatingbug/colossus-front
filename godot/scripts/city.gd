@@ -1,29 +1,15 @@
 class_name City
-extends Node3D
-## Builds a city block by block and answers questions about it: what blocks a shot, and the best way through.
+extends Field
+## Streets, buildings that collapse, cars and street lamps.
 
-signal building_fell(o: Obstacle)
-
-const HALF := Vector2(90, 112)
 const BLOCK := 26.0
-const CELL := 4.0
-const GRID := Vector2i(45, 56)
 
-var obstacles: Array[Obstacle] = []
-var buckets: Array = []
-var rubble := {}
-var nav := AStarGrid2D.new()
 var lamps: Array[Dictionary] = []
 var falling: Array[Dictionary] = []
-var rng := RandomNumberGenerator.new()
 var rubble_meshes: Array[ArrayMesh] = []
 
 
-func generate(city_seed: int) -> void:
-	rng.seed = city_seed
-	buckets.resize(GRID.x * GRID.y)
-	for i in buckets.size():
-		buckets[i] = []
+func _build() -> void:
 	_ground()
 	for i in range(-3, 4):
 		for j in range(-3, 4):
@@ -38,96 +24,6 @@ func generate(city_seed: int) -> void:
 				_car(Vector2(v, u) if along_x else Vector2(u, v), along_x)
 	_lamps()
 	_skyline()
-	nav.region = Rect2i(Vector2i.ZERO, GRID)
-	nav.cell_size = Vector2(CELL, CELL)
-	nav.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	nav.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	nav.update()
-	for i in buckets.size():
-		_weigh(i)
-
-
-# ----- questions -----
-
-static func cell_of(p: Vector2) -> Vector2i:
-	return Vector2i(clampi(int((p.x + HALF.x) / CELL), 0, GRID.x - 1), clampi(int((p.y + HALF.y) / CELL), 0, GRID.y - 1))
-
-
-func near(p: Vector2) -> Array:
-	var c := cell_of(p)
-	return buckets[c.y * GRID.x + c.x]
-
-
-func hit(p: Vector2) -> Obstacle:
-	for o: Obstacle in near(p):
-		if not o.dead and o.holds(p):
-			return o
-	return null
-
-
-## First thing in the way between two points, ignoring cars.
-func blocker(a: Vector2, b: Vector2, stop_short := 1.0) -> Obstacle:
-	var length := a.distance_to(b)
-	var dir := (b - a) / maxf(length, 0.01)
-	var s := 2.0
-	while s < length - stop_short:
-		var p := a + dir * s
-		for o: Obstacle in near(p):
-			if not o.dead and o.kind != "car" and o.holds(p):
-				return o
-		s += 1.6
-	return null
-
-
-## Direction to walk. Buildings cost more the tougher they are, so machines weigh walking round against shooting through.
-func route(from: Vector2, to: Vector2) -> Vector2:
-	var path := nav.get_id_path(cell_of(from), cell_of(to))
-	if path.size() < 2:
-		return (to - from).normalized()
-	var next := path[mini(2, path.size() - 1)]
-	if nav.get_point_weight_scale(path[1]) >= 4.0 or nav.get_point_weight_scale(next) >= 4.0:
-		next = path[1]
-	return ((Vector2(next) + Vector2(0.5, 0.5)) * CELL - HALF - from).normalized()
-
-
-func on_rubble(p: Vector2) -> bool:
-	return rubble.has(Vector2i((p / 2.0).floor()))
-
-
-func clear_of(p: Vector2, pad := 0.0) -> bool:
-	return absf(p.y) < HALF.y - 23.0 - pad
-
-
-func _weigh(i: int) -> void:
-	var c := Vector2i(i % GRID.x, i / GRID.x)
-	var p := (Vector2(c) + Vector2(0.5, 0.5)) * CELL - HALF
-	var w := 1.6 if on_rubble(p) else 1.0
-	for o: Obstacle in buckets[i]:
-		if not o.dead and o.holds(p, 1.7):
-			match o.kind:
-				"building": w += 4.0 + o.armour / 22.0
-				"tree": w += 5.0
-				"fuel": w += 9.0
-				"car": w += 0.4
-	nav.set_point_weight_scale(c, w)
-
-
-func add(o: Obstacle) -> void:
-	o.full = o.armour
-	obstacles.append(o)
-	var pad := (o.half if o.half.x > 0.0 else Vector2(o.radius, o.radius)) + Vector2(4, 4)
-	var a := cell_of(o.pos - pad)
-	var b := cell_of(o.pos + pad)
-	for y in range(a.y, b.y + 1):
-		for x in range(a.x, b.x + 1):
-			var i := y * GRID.x + x
-			buckets[i].append(o)
-			o.cells.append(i)
-
-
-func reweigh(o: Obstacle) -> void:
-	for i in o.cells:
-		_weigh(i)
 
 
 # ----- damage -----
@@ -146,7 +42,7 @@ func collapse(o: Obstacle) -> void:
 	falling.append({"o": o, "t": 0.0, "lean": Vector2(randf_range(-0.12, 0.12), randf_range(-0.12, 0.12))})
 	for x in range(floori((o.pos.x - o.half.x) / 2.0), ceili((o.pos.x + o.half.x) / 2.0)):
 		for y in range(floori((o.pos.y - o.half.y) / 2.0), ceili((o.pos.y + o.half.y) / 2.0)):
-			rubble[Vector2i(x, y)] = true
+			set_hazard(Vector2(x, y) * 2.0 + Vector2(1, 1), RUBBLE)
 	var pile := MeshInstance3D.new()
 	pile.mesh = _rubble_mesh()
 	pile.position = Vector3(o.pos.x, 0, o.pos.y)
@@ -174,25 +70,12 @@ func _process(delta: float) -> void:
 
 # ----- building the place -----
 
-func _mesh_node(mesh: Mesh, at: Vector3, turn := 0.0) -> MeshInstance3D:
-	var m := MeshInstance3D.new()
-	m.mesh = mesh
-	m.position = at
-	m.rotation.y = turn
-	add_child(m)
-	return m
-
-
 func _ground() -> void:
 	var plane := PlaneMesh.new()
 	plane.size = Vector2(520, 560)
 	plane.material = Mats.named("ground")
 	_mesh_node(plane, Vector3.ZERO).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var body := StaticBody3D.new()
-	var shape := CollisionShape3D.new()
-	shape.shape = WorldBoundaryShape3D.new()
-	body.add_child(shape)
-	add_child(body)
+	_floor_body()
 
 
 func _block(at: Vector2) -> void:
@@ -349,99 +232,6 @@ static func building_mesh(half: Vector2, h: float, r: RandomNumberGenerator) -> 
 	return mesh
 
 
-static var _shared := {}
-
-
-static func shared(id: String) -> ArrayMesh:
-	if _shared.has(id):
-		return _shared[id]
-	var g := Geo.new()
-	var l := Geo.new()
-	var mesh := ArrayMesh.new()
-	if id.begins_with("car"):
-		var paint := Color(["#7a7f86", "#23262b", "#7a2018", "#22384e", "#8a8a84", "#4c4a30"][int(id.right(1))])
-		g.b(1.6, 0.5, 3.5, 0, 0.56, 0, paint, Vector3.ZERO, 0.13, Vector2(0.94, 0.97))
-		g.b(1.4, 0.46, 1.8, 0, 1.0, -0.15, Color("#0c1014"), Vector3.ZERO, 0.06, Vector2(0.78, 0.66))
-		g.b(1.1, 0.07, 1.15, 0, 1.25, -0.15, paint)
-		for s: float in [-1.0, 1.0]:
-			g.b(1.62, 0.14, 0.14, 0, 0.44, s * 1.74, Color("#24272b"))
-			for z: float in [-1.1, 1.1]:
-				g.tube(0.66, 0.66, 0.26, Transform3D(Basis.from_euler(Vector3(0, PI / 2, 0)), Vector3(s * 0.74, 0.33, z)), Color("#0b0b0c"))
-				g.tube(0.36, 0.36, 0.28, Transform3D(Basis.from_euler(Vector3(0, PI / 2, 0)), Vector3(s * 0.74, 0.33, z)), Color("#8a8f96"), 10)
-			g.b(0.32, 0.13, 0.06, s * 0.55, 0.63, 1.75, Color("#d8d4c0"))
-			g.b(0.32, 0.1, 0.06, s * 0.55, 0.63, -1.75, Color("#7a1008"))
-		g.commit(mesh, Mats.named("metal"))
-	elif id == "fuel":
-		g.c(2.9, 2.9, 0.16, 0, 0.08, 0, Color("#55585c"), 26)
-		g.c(2.5, 2.5, 2.5, 0, 1.35, 0, Color("#8a2a1c"), 26)
-		g.c(1.5, 2.5, 0.3, 0, 2.75, 0, Color("#7a2418"), 26)
-		for y: float in [0.7, 2.05]:
-			g.c(2.56, 2.56, 0.1, 0, y, 0, Color("#3a3d42"), 26)
-		g.c(2.53, 2.53, 0.34, 0, 1.4, 0, Color("#a8862a"), 26)
-		g.c(0.5, 0.5, 0.22, 0.3, 3.0, 0.1, Color("#4a4f56"))
-		for z: float in [-0.2, 0.2]:
-			g.c(0.07, 0.07, 2.7, 1.32, 1.4, z, Color("#8a8e94"), 6)
-		for i in 7:
-			g.b(0.05, 0.05, 0.42, 1.32, 0.4 + i * 0.35, 0, Color("#8a8e94"))
-		l.b(0.18, 0.18, 0.18, 0, 3.0, 0, Color(1, 0.12, 0.04))
-		g.commit(mesh, Mats.named("metal"))
-		l.commit(mesh, Mats.named("glow"))
-	elif id == "lamp":
-		g.c(0.13, 0.22, 5.2, 0, 2.6, 0, Color("#2c2f34"), 10)
-		g.c(0.4, 0.5, 0.4, 0, 0.2, 0, Color("#2c2f34"), 10)
-		g.b(1.9, 0.09, 0.11, 0.9, 5.2, 0, Color("#2c2f34"))
-		g.b(0.8, 0.12, 0.32, 1.65, 5.15, 0, Color("#4a4e54"))
-		l.b(0.62, 0.04, 0.22, 1.65, 5.08, 0, Color(1, 0.72, 0.4))
-		g.commit(mesh, Mats.named("metal"))
-		l.commit(mesh, Mats.named("glow"))
-	elif id == "fir":
-		mesh = _fir()
-	_shared[id] = mesh
-	return mesh
-
-
-static func _fir() -> ArrayMesh:
-	var arr := []
-	arr.resize(Mesh.ARRAY_MAX)
-	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var c := PackedColorArray()
-	var uv := PackedVector2Array()
-	for t in 10:
-		var f := t / 9.0
-		var y := 1.0 + f * 4.6
-		var reach := 2.0 * pow(1.0 - f, 0.75) + 0.28
-		for j in 7:
-			var a := (j + t * 0.47 + sin(j * 7.0 + t * 3.0) * 0.18) / 7.0 * TAU
-			var out := Vector3(cos(a), 0, sin(a))
-			var side := Vector3(-out.z, 0, out.x)
-			var r := reach * (0.86 + 0.28 * absf(sin(j * 3.1 + t)))
-			for s in 2:
-				for k: Vector2 in [Vector2(0, -1), Vector2(1, 1), Vector2(1, -1), Vector2(0, -1), Vector2(0, 1), Vector2(1, 1)]:
-					var u := (s + k.x) * 0.5
-					v.append(out * u * r + side * k.y * reach * 0.62 * (0.35 + u * 0.75) + Vector3(0, y + 0.18 * u - 0.62 * u * u * r * 0.55 - absf(k.y) * 0.1 * u, 0))
-					n.append((out * 0.75 + Vector3.UP).normalized())
-					var g := (0.3 + 0.75 * u) * (0.6 + 0.5 * f)
-					c.append(Color(g, g, g))
-					uv.append(Vector2(0.07 + u * 0.92, 0.5 + k.y * 0.48))
-	for j in 6:
-		var d0 := Vector3(cos(j / 6.0 * TAU), 0, sin(j / 6.0 * TAU))
-		var d1 := Vector3(cos((j + 1) / 6.0 * TAU), 0, sin((j + 1) / 6.0 * TAU))
-		for p: Array in [[d0, 0.24, 0.0], [d1, 0.05, 5.0], [d1, 0.24, 0.0], [d0, 0.24, 0.0], [d0, 0.05, 5.0], [d1, 0.05, 5.0]]:
-			v.append(p[0] * p[1] + Vector3(0, p[2], 0))
-			n.append(p[0])
-			c.append(Color(0.8, 0.8, 0.8))
-			uv.append(Vector2(0.02, 0.5))
-	arr[Mesh.ARRAY_VERTEX] = v
-	arr[Mesh.ARRAY_NORMAL] = n
-	arr[Mesh.ARRAY_COLOR] = c
-	arr[Mesh.ARRAY_TEX_UV] = uv
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	mesh.surface_set_material(0, Mats.named("fir"))
-	return mesh
-
-
 func _rubble_mesh() -> ArrayMesh:
 	if rubble_meshes.size() >= 4:
 		return rubble_meshes.pick_random()
@@ -466,30 +256,6 @@ func _rubble_mesh() -> ArrayMesh:
 	return mesh
 
 
-func _simple(kind: String, at: Vector2, r: float, armour: float, mesh: Mesh, turn: float, s := 1.0) -> Obstacle:
-	var o := Obstacle.new()
-	o.kind = kind
-	o.pos = at
-	o.radius = r
-	o.armour = armour
-	o.height = 2.0
-	o.node = _mesh_node(mesh, Vector3(at.x, 0, at.y), turn)
-	o.node.scale = Vector3.ONE * s
-	add(o)
-	return o
-
-
-func _tree(at: Vector2) -> void:
-	if clear_of(at):
-		var s := rng.randf_range(0.85, 1.25)
-		_simple("tree", at, 1.15 * s, 26, shared("fir"), rng.randf() * TAU, s)
-
-
-func _fuel(at: Vector2) -> void:
-	if clear_of(at, 3.0):
-		_simple("fuel", at, 1.6, 30, shared("fuel"), rng.randf() * TAU)
-
-
 func _car(at: Vector2, along_x: bool) -> void:
 	if absf(at.x) > HALF.x - 3 or not clear_of(at, 2.0):
 		return
@@ -497,7 +263,7 @@ func _car(at: Vector2, along_x: bool) -> void:
 		if o.holds(at, 2.0):
 			return
 	var turn := (PI / 2 if along_x else 0.0) + (PI if rng.randf() < 0.5 else 0.0) + rng.randf_range(-0.12, 0.12)
-	_simple("car", at, 1.2, 14, shared("car%d" % rng.randi_range(0, 5)), turn)
+	_simple("car", at, 1.2, 14, Props.named("car%d" % rng.randi_range(0, 5)), turn)
 
 
 func _lamps() -> void:
@@ -512,7 +278,7 @@ func _lamps() -> void:
 					blocked = blocked or o.holds(at, 0.3)
 				if blocked:
 					continue
-				var node := _mesh_node(shared("lamp"), Vector3(at.x, 0, at.y), 0.0 if side < 0 else PI)
+				var node := _mesh_node(Props.named("lamp"), Vector3(at.x, 0, at.y), 0.0 if side < 0 else PI)
 				var light := OmniLight3D.new()
 				light.position = Vector3(1.65, 4.7, 0)
 				light.light_color = Color(1.0, 0.66, 0.34)

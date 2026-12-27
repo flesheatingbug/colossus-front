@@ -81,7 +81,8 @@ func _draw() -> void:
 	var f := m.forward()
 	draw_line(c, c + f * 80, Color(1, 1, 1, 0.25), 1.0, true)
 	for q in battle.mechs:
-		if q.alive and q != m:
+		var hidden := q.team != 0 and (battle.field.storm > 0.0 or (battle.field.hides_from_radar and q.pos.distance_to(m.pos) > 45.0))
+		if q.alive and q != m and not hidden:
 			draw_circle(c + ((q.pos - m.pos) * 0.9).limit_length(80), 5, Color("#86f29a") if q.team == 0 else Color("#ff4a2e"))
 	draw_circle(c, 5, Color.WHITE)
 	# orders

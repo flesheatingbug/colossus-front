@@ -5,11 +5,15 @@ static var _made := {}
 const T := "res://assets/textures/"
 
 
+static func picture(id: String) -> Texture2D:
+	return load(T + id + (".png" if ResourceLoader.exists(T + id + ".png") else ".webp"))
+
+
 static func _surface(tex: String, scale: float, bump: float, rough: float, metal: float, wet: float, burnt := false) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	m.shader = load("res://shaders/surface.gdshader")
-	m.set_shader_parameter("detail", load(T + tex + "_albedo.png"))
-	m.set_shader_parameter("detail_normal", load(T + tex + "_normal.png"))
+	m.set_shader_parameter("detail", picture(tex + "_albedo"))
+	m.set_shader_parameter("detail_normal", picture(tex + "_normal"))
 	m.set_shader_parameter("scale", scale)
 	m.set_shader_parameter("bump", bump)
 	m.set_shader_parameter("base_roughness", rough)
@@ -28,6 +32,23 @@ static func named(id: String) -> Material:
 		"burnt": m = _surface("metal", 0.42, 1.4, 0.9, 0.1, 0.0, true)
 		"concrete": m = _surface("slab", 0.17, 1.0, 0.85, 0.0, 0.5)
 		"rubble": m = _surface("rock", 0.5, 1.2, 0.92, 0.0, 0.4)
+		"rock": m = _surface("rock", 0.17, 1.5, 0.9, 0.0, 0.15)
+		"ice":
+			m = _surface("ice", 0.15, 0.9, 0.16, 0.0, 0.0)
+			(m as ShaderMaterial).set_shader_parameter("inner", Color(0.004, 0.02, 0.035))
+		"cone":
+			var v := ShaderMaterial.new()
+			v.shader = load("res://shaders/volcano.gdshader")
+			v.set_shader_parameter("detail", picture("rock_albedo"))
+			v.set_shader_parameter("detail_normal", picture("rock_normal"))
+			v.set_shader_parameter("noise", picture("noise"))
+			m = v
+		"blades":
+			var k := ShaderMaterial.new()
+			k.shader = load("res://shaders/foliage.gdshader")
+			k.set_shader_parameter("leaf", picture("grass_blades"))
+			k.set_shader_parameter("sway", 2.0)
+			m = k
 		"facade":
 			var f := ShaderMaterial.new()
 			f.shader = load("res://shaders/facade.gdshader")

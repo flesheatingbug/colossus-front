@@ -29,6 +29,8 @@ var alive := true
 var kills := 0
 var side := 1.0
 var hold := Vector2.ZERO
+var ground := 0.0
+var last_hazard := 0
 
 # steering memory
 var target: Mech
@@ -79,7 +81,7 @@ static func meshes(i: int, trim: Color) -> Dictionary:
 	return _meshes[key]
 
 
-func setup(i: int, team_id: int, trim: Color) -> void:
+func setup(i: int, team_id: int, trim: Color, terrain := 4) -> void:
 	index = i
 	kind = GameData.MACHINES[i]
 	team = team_id
@@ -93,15 +95,18 @@ func setup(i: int, team_id: int, trim: Color) -> void:
 	torso = MeshInstance3D.new()
 	torso.mesh = m.torso
 	torso.position.y = hip
+	torso.layers = 2 # scorch marks and footprints only land on layer 1
 	add_child(torso)
 	var four: bool = int(d.legs) == 4
 	for n in int(d.legs):
 		var thigh := MeshInstance3D.new()
 		thigh.mesh = m.thigh
+		thigh.layers = 2
 		thigh.position = Vector3((-1.0 if n % 2 else 1.0) * (float(d.hip_x) + (0.35 if four else 0.0)), hip, (0.8 if n < 2 else -0.8) if four else 0.0)
 		thigh.rotation.x = 0.5
 		var shin := MeshInstance3D.new()
 		shin.mesh = m.shin
+		shin.layers = 2
 		shin.position.y = -float(d.leg)
 		shin.rotation.x = -0.95
 		thigh.add_child(shin)
@@ -111,7 +116,7 @@ func setup(i: int, team_id: int, trim: Color) -> void:
 	armour = armour_full
 	ammo = roundi(float(kind.ammo) * 1.4)
 	radius = 1.5 * size
-	var at_home := 1.15 if int(kind.home) == GameData.CITY else 1.0
+	var at_home := 1.15 if int(kind.home) == terrain else 1.0
 	speed = float(kind.speed) * at_home * 1.08
 	cooling = float(kind.cooling) * at_home
 	cooldown = [randf() * 0.5, randf_range(1, 2)]
@@ -133,7 +138,7 @@ func add_battle_parts(tint: Color) -> void:
 	t.material = mat
 	ring.mesh = t
 	ring.scale = Vector3(1.75, 0.25, 1.75)
-	ring.position.y = 0.12
+	ring.position.y = 0.3
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	headlight = SpotLight3D.new()
@@ -169,7 +174,7 @@ func muzzle() -> Vector3:
 	var f := forward()
 	var off := Vector2(f.y, -f.x) * (width * 0.5 + 0.4) * size * side * 0.75
 	var p := pos + off + f * 2.6 * size
-	return Vector3(p.x, (hip + 0.75) * size, p.y)
+	return Vector3(p.x, ground + (hip + 0.75) * size, p.y)
 
 
 func turn_to(angle: float, delta: float) -> void:
@@ -182,7 +187,7 @@ func animate(delta: float) -> void:
 		return
 	var moving := minf(1.0, vel.length() / 4.0)
 	var s := sin(stride)
-	position = Vector3(pos.x, absf(cos(stride)) * 0.16 * moving * float(kind.scale), pos.y)
+	position = Vector3(pos.x, ground + absf(cos(stride)) * 0.16 * moving * float(kind.scale), pos.y)
 	rotation.y = facing
 	kick *= exp(-delta * 11.0)
 	hit_glow = maxf(0.0, hit_glow - delta * 1.2)
@@ -206,7 +211,7 @@ func become_wreck() -> void:
 	if ring:
 		ring.queue_free()
 		headlight.queue_free()
-	position.y = -0.1
+	position.y = ground - 0.1
 	var tw := create_tween().set_parallel().set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 	tw.tween_property(torso, "position", Vector3(0, hip * 0.5, 0), 0.4)
 	tw.tween_property(torso, "rotation", Vector3(randf_range(0.15, 0.4), torso.rotation.y + randf_range(-0.6, 0.6), randf_range(-0.35, 0.35)), 0.4)

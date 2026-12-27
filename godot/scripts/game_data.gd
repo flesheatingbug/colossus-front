@@ -34,4 +34,20 @@ const EMPIRES: Array[Dictionary] = [
 	{"name": "Tessen Order", "color": Color("#35d0a5")},
 ]
 
-const CITY := 4
+## Index matches each machine's "home". note is shown on the title screen.
+const TERRAINS: Array[Dictionary] = [
+	{"name": "Arctic", "note": "Slippery snow. Frozen lakes crack under heavy machines."},
+	{"name": "Forest", "note": "Follow the trails or burn a way through. Distant enemies stay off your radar."},
+	{"name": "Desert", "note": "Mesas, quicksand and fuel tanks, with sandstorms that blind radar."},
+	{"name": "Volcano", "note": "Lava overheats machines. Get out of the red rings when it erupts."},
+	{"name": "City", "note": "Use the streets, or shoot through the buildings."},
+]
+
+
+static func make_field(terrain: int) -> Field:
+	match terrain:
+		0: return Arctic.new()
+		1: return Forest.new()
+		2: return Desert.new()
+		3: return Volcano.new()
+	return City.new()
