@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Colossus Front</title>
+<meta name="claude:search" content="A turn-based conquest game with real-time 3D mech battles. The player builds factories, walking war machines, forts and capitols on a generated continent, then commands battles across volcanoes, forests, cities, deserts and ice from above with keyboard, touch or gamepad. Realistic dark night-time 3D look with weathered gunmetal machines, wet city streets, glowing lava and drifting smoke, black consoles, red and amber readouts, heavy layered sound effects and an original synth soundtrack, with five rival empires. Similar to Risk crossed with a top-down mech shooter, in the spirit of early-1990s PC strategy games.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@600;700&family=Saira:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#040d24;--panel:#2b2e34;--raise:#17191d;--line:#5a5f69;--ink:#f2f3f5;--dim:#c0c4cb;--lcd:#050506;--hot:#f2b01e;--sun:#ffc22e;--me:#ff5b38;--bev:inset 2px 2px 0 #565b65,inset -2px -2px 0 #0b0c0e;--haz:repeating-linear-gradient(-45deg,#f2b01e 0 12px,#1a1c20 12px 24px)}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--ink);font:16px/1.45 Saira,system-ui,sans-serif;overscroll-behavior:none}
+body{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+h1,h2,h3,b.n{font-family:"Chakra Petch",Impact,sans-serif;font-weight:700;line-height:1.08;margin:0}
+h2{font-size:28px}h3{font-size:20px}p{margin:0}
+button,select{font:600 16px Saira,system-ui,sans-serif;color:var(--ink);background:var(--raise);border:0;box-shadow:var(--bev);border-radius:2px;min-height:44px;padding:6px 14px;cursor:pointer;touch-action:manipulation}
+button:hover{background:#2c3037}button:disabled{opacity:.42;cursor:default}
+button.go{background:var(--hot);color:#1a1300;box-shadow:inset 2px 2px 0 #ffdc7c,inset -2px -2px 0 #8d6200}button.go:hover{background:#ffc64a}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+canvas{display:block}#gl,#map{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+.hide{display:none!important}.dim{color:var(--dim)}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media (max-width:600px){#title{background:linear-gradient(#030208e6,#03020800 45%)!important}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<canvas id="gl"></canvas><canvas id="map" class="hide"></canvas><div id="vig"></div><div id="red"></div>
+
+<style>
+#vig,#red{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,#0000 52%,#000a 100%)}#red{opacity:0;background:radial-gradient(ellipse at center,#f000 45%,#e01000b0 100%)}
+#title{position:fixed;inset:0;overflow:auto;padding:clamp(20px,5vw,64px);display:flex;flex-direction:column;justify-content:space-between;gap:24px;background:linear-gradient(90deg,#030208e6,#03020800 70%)}
+#title h1{font-size:clamp(52px,11vw,120px);line-height:.86;text-shadow:0 4px 0 #000,0 0 34px #ff3a1c55}
+#title .sub{max-width:34ch;margin-top:12px;font-size:18px;text-shadow:0 1px 4px #140c1c}
+#setup{width:min(440px,100%);background:var(--panel);box-shadow:var(--bev);border-radius:3px;padding:14px;display:grid;gap:9px}
+#setup label{display:grid;grid-template-columns:112px minmax(0,1fr);align-items:center;gap:8px}
+#setup select{width:100%}
+.tabs{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}.tabs button{padding:6px 4px;font-size:15px}.tabs button[aria-pressed=true]{background:var(--sun);color:#1a1300}
+</style>
+<main id="title">
+ <div><h1>Colossus<br>Front</h1><p class="sub">Five empires, one contested continent. Build war machines, then walk them into battle yourself.</p></div>
+ <div id="setup">
+  <button id="resume" class="go hide">Continue campaign</button>
+  <div class="tabs" id="modes"><button data-m="full" aria-pressed="true">Campaign</button><button data-m="strat" aria-pressed="false">Map only</button><button data-m="prac" aria-pressed="false">Battle only</button></div>
+  <div id="optC" style="display:grid;gap:8px">
+   <label>Your empire<select id="sEmp"></select></label>
+   <label>Continent<select id="sSize"><option value="24">Small, 24 countries</option><option value="42" selected>Medium, 42 countries</option><option value="72">Classic, 72 countries</option></select></label>
+   <label>Fog of war<select id="sFog"><option value="1">On</option><option value="0">Off</option></select></label>
+  </div>
+  <div id="optP" class="hide" style="display:grid;gap:8px">
+   <label>Your machine<select id="pCls"></select></label>
+   <label>Terrain<select id="pBio"></select></label>
+   <label>Allies<select id="pAl"><option>0</option><option selected>2</option><option>4</option><option>9</option></select></label>
+   <label>Enemies<select id="pEn"><option>1</option><option selected>3</option><option>5</option><option>10</option></select></label>
+   <label>Enemy fort<select id="pFort"><option value="0">None</option><option value="1">Light</option><option value="2">Medium</option><option value="3">Heavy</option></select></label>
+  </div>
+  <label>Difficulty<select id="sDiff"><option value="0">Recruit</option><option value="1" selected>Commander</option><option value="2">Warlord</option></select></label>
+  <label>Graphics<select id="sGfx"><option value="1">High</option><option value="0">Fast</option></select></label>
+  <button id="start" class="go">Start campaign</button><button id="bMus">Music: on</button><input id="song" type="file" accept="audio/*" hidden>
+ </div>
+</main>
+
+<style>
+#top{position:fixed;top:0;left:0;right:0;display:flex;align-items:center;gap:6px 18px;padding:8px 14px;background:var(--panel);box-shadow:var(--bev)}#top::after{content:"";position:absolute;left:0;right:0;top:100%;height:7px;background:var(--haz)}
+#top .st{display:grid;line-height:1.1;font-size:13px;color:#ff6a50;background:var(--lcd);padding:4px 9px;box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 #8d939d}#top .st b{font:700 20px "Chakra Petch",sans-serif;color:var(--sun);font-variant-numeric:tabular-nums}
+#top .sp{flex:1}#top button,#top b{white-space:nowrap}#top button{padding:6px 12px}
+#panel{position:fixed;right:0;top:70px;bottom:0;width:348px;background:var(--panel);box-shadow:var(--bev);overflow:auto;padding:16px;display:grid;gap:14px;align-content:start}
+#hint{position:fixed;left:12px;bottom:12px;max-width:min(420px,calc(100% - 380px));background:var(--lcd);color:var(--sun);padding:10px 14px;box-shadow:0 0 0 3px #2b2e34,0 0 0 4px #0b0c0e;font-size:15px}
+.units{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:6px}
+.u{position:relative;padding:4px;display:grid;justify-items:center;font-size:14px;line-height:1.15;min-height:0;background:#030604}
+.u img{width:62px;height:62px;object-fit:contain}.u[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--sun)}
+.u i{display:block;height:5px;width:100%;background:#0f1a18;margin-top:4px}.u i s{display:block;height:100%;background:#6fdc4c}
+.sec{display:grid;gap:8px;background:#121316;box-shadow:inset 2px 2px 0 #000,inset -1px -1px 0 #4a4f58;padding:12px}
+.bay{display:flex;align-items:center;gap:8px;background:var(--lcd);padding:6px 8px}.bay img{width:44px;height:44px}.bay div{flex:1;font-size:15px;line-height:1.2}
+@media(max-width:760px){
+ #top{gap:4px 6px;padding:6px 8px}#top .st b{font-size:15px}#top button{padding:6px 8px;font-size:14px;flex:none}#top .st{flex:none;padding:4px 6px;font-size:12px}#top .sp{flex:1 1 0}
+ #panel{top:auto;left:0;width:auto;max-height:46%;border-top:7px solid #f2b01e;border-image:var(--haz) 7;padding:12px 14px}
+ #hint{bottom:auto;top:80px;right:12px;max-width:none;font-size:14px;padding:7px 10px}}
+</style>
+<div id="ui" class="hide">
+ <div id="top"><div class="st"><span>Round</span><b id="tTurn"></b></div><div class="st"><span>Credits</span><b id="tCr"></b></div><div class="st"><span>Land</span><b id="tLand"></b></div><span class="sp"></span><button id="bMenu">Menu</button><button id="bEnd" class="go">End turn</button></div>
+ <p id="hint" role="status"></p>
+ <aside id="panel"></aside>
+</div>
+
+<style>
+#hud{position:fixed;inset:0;pointer-events:none;touch-action:none}#hud button{pointer-events:auto}
+#hud .bars{position:absolute;left:12px;top:12px;width:min(250px,44vw);background:#15171bd9;padding:10px 12px;border-radius:4px;font-size:14px;line-height:1.25}
+.bar{height:11px;background:#0c1413;margin:2px 0 7px}.bar s{display:block;height:100%;background:#6fdc4c}#bHeat{background:var(--sun)}
+#radar{position:absolute;right:12px;top:12px;width:112px;height:112px;border-radius:50%;background:#15171bd9}
+#clock{position:absolute;top:10px;left:50%;transform:translateX(-50%);text-align:center;font:700 24px "Chakra Petch",sans-serif;text-shadow:0 1px 5px #000}
+#clock small{display:block;font:600 14px Saira,sans-serif}
+#msg{position:absolute;top:24%;left:0;right:0;text-align:center;font:700 clamp(28px,6vw,52px) "Chakra Petch",sans-serif;text-shadow:0 2px 8px #000}
+#ord{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:6px}
+#ord button,#bPause{background:#15171bd9;padding:4px 12px;font-size:15px}#ord button[aria-pressed=true]{background:var(--sun);color:#1a1300}
+#bPause{position:absolute;right:12px;top:132px;width:112px}
+.stick{position:absolute;bottom:74px;width:132px;height:132px;border-radius:50%;background:#1b262488;border:2px solid #f1f4e855;display:grid;place-items:center;font-size:14px}
+.stick i{position:absolute;left:41px;top:41px;width:46px;height:46px;border-radius:50%;background:#f1f4e8aa}
+#stL{left:16px}#stR{right:16px}#tb{position:absolute;right:16px;bottom:216px;display:grid;gap:8px;width:92px}#tb button{background:#15171bd9;min-height:52px;padding:4px}
+.touch0 .stick,.touch0 #tb{display:none}
+@media(max-width:760px){#ord button{padding:4px 9px;font-size:14px}#radar,#bPause{width:92px}#radar{height:92px}#bPause{top:110px}#clock{top:170px;left:14px;transform:none;text-align:left}#msg{top:31%}}
+#modal{position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:#000000b0;overflow:auto}
+#modal>div{background:var(--panel);box-shadow:var(--bev);border-top:9px solid;border-image:var(--haz) 9;padding:20px;width:min(620px,100%);max-height:calc(100dvh - 32px);overflow:auto;display:grid;gap:14px}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:14px}.vs .row{gap:2px}.vs img{width:46px;height:46px}.odds{height:12px;display:flex;background:#7b8a84}.odds s{display:block}
+.pick{display:grid;grid-template-columns:72px minmax(0,1fr) auto;gap:4px 12px;align-items:center;text-align:left;width:100%;padding:6px 10px}.pick img{width:72px;height:72px}.pick small{display:block;font-weight:400;font-size:14px;line-height:1.3;color:var(--dim)}
+.log{display:grid;gap:4px;font-size:15px}.log p{padding-left:12px;border-left:4px solid var(--c,#7b8a84)}
+.door{position:fixed;left:0;right:0;height:51%;background:radial-gradient(circle at 12px 12px,#6a707a 0 3px,#0b0c0e 3px 5px,transparent 5px) 0 0/124px 96px,linear-gradient(#0000 60%,#0008) 0 0/100% 96px,repeating-linear-gradient(90deg,#3a3e46 0 118px,#0e0f12 118px 121px,#5a606a 121px 124px);transition:transform .45s cubic-bezier(.6,0,.8,1);z-index:9}
+.door::after{content:"";position:absolute;left:0;right:0;height:30px;background:repeating-linear-gradient(-45deg,#f2b01e 0 22px,#1a1c20 22px 44px)}
+#dA{top:0;transform:translateY(-101%)}#dA::after{bottom:0}#dB{bottom:0;transform:translateY(101%)}#dB::after{top:0}.shut .door{transform:none!important}
+</style>
+<div id="hud" class="hide">
+ <div class="bars"><b class="n" id="hName" style="font-size:20px"></b><div>Armour</div><div class="bar"><s id="bHp"></s></div><div id="hHeat">Heat</div><div class="bar"><s id="bHeat"></s></div><div id="hAmmo"></div></div>
+ <div id="clock"></div><canvas id="radar" width="224" height="224"></canvas><button id="bPause">Pause</button><div id="msg"></div>
+ <div class="stick" id="stL"><i></i></div><div class="stick" id="stR"><i></i></div>
+ <div id="tb"><button id="tSec">Heavy</button><button id="tCool">Coolant</button><button id="tSw">Switch</button></div>
+ <div id="ord"><button data-o="charge">Charge</button><button data-o="hold">Hold</button><button data-o="escort">Escort</button><button id="bAuto">Autopilot</button></div>
+</div>
+<div id="modal" class="hide"><div></div></div>
+<div id="dA" class="door"></div><div id="dB" class="door"></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+/*GAME*/
+</script></body></html>
