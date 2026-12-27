@@ -4,7 +4,12 @@ A strategy game with real-time mech battles. Five empires fight over one contine
 
 It is a modern tribute to *Cyber Empires* (Silicon Knights, 1992, *Steel Empire* in Europe). All code, art, sound and music here are new. Nothing is copied from the original.
 
-## Play
+## Two versions
+
+- **Browser version** (this folder): the full game, with campaign, map and five terrains.
+- **Desktop version** (`godot/`): a rebuild in Godot 4.8 that needs no browser. So far it has the city battle. See [godot/README.md](godot/README.md).
+
+## Play the browser version
 
 Open `index.html` in a browser with WebGL. No install or server is needed, and three.js is included, so it works offline (the fonts fall back to system ones).
 
