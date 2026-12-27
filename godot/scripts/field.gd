@@ -20,6 +20,9 @@ var heights := PackedFloat32Array() ## Empty means flat.
 var nav := AStarGrid2D.new()
 var rng := RandomNumberGenerator.new()
 
+var has_base := false ## Keeps a square clear for a fort; set before generate.
+var base_y := 0.0
+
 var home := 4 ## Which machines feel at home here; see GameData.TERRAINS.
 var goal := "Take the city"
 var grip := 7.0 ## Lower is more slippery.
@@ -97,22 +100,23 @@ func near(p: Vector2) -> Array:
 	return buckets[c.y * GRID.x + c.x]
 
 
-func hit(p: Vector2) -> Obstacle:
+## A shot's own team never hits its own fort.
+func hit(p: Vector2, team := -1) -> Obstacle:
 	for o: Obstacle in near(p):
-		if not o.dead and o.holds(p):
+		if not o.dead and (team < 0 or o.team != team) and o.holds(p):
 			return o
 	return null
 
 
 ## First thing in the way between two points, ignoring cars.
-func blocker(a: Vector2, b: Vector2, stop_short := 1.0) -> Obstacle:
+func blocker(a: Vector2, b: Vector2, stop_short := 1.0, team := -1) -> Obstacle:
 	var length := a.distance_to(b)
 	var dir := (b - a) / maxf(length, 0.01)
 	var s := 2.0
 	while s < length - stop_short:
 		var p := a + dir * s
 		for o: Obstacle in near(p):
-			if not o.dead and o.kind != "car" and o.holds(p):
+			if not o.dead and o.kind != "car" and (team < 0 or o.team != team) and o.holds(p):
 				return o
 		s += 1.6
 	return null
@@ -135,8 +139,14 @@ func is_bad(p: Vector2, heavy: bool) -> bool:
 	return h == LAVA or h == QUICKSAND or h == WATER or (h == ICE and heavy)
 
 
-## Outside the starting areas.
+func in_base(p: Vector2, pad := 0.0) -> bool:
+	return has_base and absf(p.x) < Base.HALF.x + pad and absf(p.y - base_y) < Base.HALF.y + pad
+
+
+## Outside the starting areas and any fort.
 func clear_of(p: Vector2, pad := 0.0) -> bool:
+	if in_base(p, pad):
+		return false
 	return absf(p.y) < HALF.y - 23.0 - pad
 
 
@@ -153,6 +163,8 @@ func _weigh(i: int) -> void:
 				"ice", "basalt": w += 10.0
 				"mesa": w += 40.0
 				"cone": w += 4000.0
+				"wall": w += 22.0
+				"turret", "capitol", "factory": w += 45.0
 				"cactus": w += 1.5
 				"car": w += 0.4
 	nav.set_point_weight_scale(c, w)

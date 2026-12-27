@@ -24,6 +24,9 @@ func _build() -> void:
 	next_eruption = rng.randf_range(6, 9)
 	var side := 1.0 if rng.randf() < 0.5 else -1.0
 	var spots := [Vector3(side * rng.randf_range(24, 46), rng.randf_range(-16, 16), 17.0), Vector3(-side * rng.randf_range(36, 62), rng.randf_range(34, 58) * (1.0 if rng.randf() < 0.5 else -1.0), 10.5)]
+	if has_base:
+		# leave room for the fort beside the smaller cone
+		spots[1].x = signf(spots[1].x) * maxf(absf(spots[1].x), 48.0)
 	var a := noise(1, 46.0)
 	var b := noise(2, 14.0)
 	var c := noise(3, 38.0)

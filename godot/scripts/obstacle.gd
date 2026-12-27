@@ -14,6 +14,12 @@ var burning := 0.0
 var node: Node3D
 var body: StaticBody3D
 var cells: Array[int] = []
+var team := -1 ## Whose fort it belongs to. Their own shots pass over it.
+var head: MeshInstance3D ## A turret's gun.
+var aim := 0.0
+var ready_in := 0.0
+var look_in := 0.0
+var target: Mech
 
 
 func is_building() -> bool:

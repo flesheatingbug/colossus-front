@@ -45,6 +45,13 @@ var tracers: MultiMeshInstance3D
 var rockets: MultiMeshInstance3D
 var rain: GPUParticles3D
 var rain_height := 36.0
+var base: Base
+var siege: Array[Obstacle] = [] ## What attackers go for besides machines.
+var defending := false ## The player's side holds the ground.
+var militia := false
+var unfinished := false ## The player left it to be worked out.
+var title := ""
+
 
 
 func setup(options: Dictionary) -> void:
@@ -52,6 +59,11 @@ func setup(options: Dictionary) -> void:
 	var terrain: int = options.get("terrain", 4)
 	field = GameData.make_field(terrain)
 	add_child(field)
+	defending = options.get("defending", false)
+	militia = options.get("foes_empire", 1) < 0
+	var plan: Dictionary = options.get("base", {})
+	field.has_base = int(plan.get("fort", 0)) > 0 or plan.get("capitol", false) or plan.get("factory", false)
+	field.base_y = 56.0 if defending else -56.0
 	field.generate(options.get("seed", randi()))
 	field.building_fell.connect(_on_building_fell)
 	fx.rubble_tones = field.rubble_tones
@@ -65,8 +77,15 @@ func setup(options: Dictionary) -> void:
 	_make_weather(terrain)
 	var mine: Array = options.get("mine", [3])
 	var foes: Array = options.get("foes", [3])
-	_line_up(mine, 0, GameData.EMPIRES[0].color)
-	_line_up(foes, 1, GameData.EMPIRES[1].color)
+	var colors := [GameData.empire(options.get("mine_empire", 0)).color, GameData.empire(options.get("foes_empire", 1)).color]
+	if field.has_base:
+		var holder := 0 if defending else 1
+		base = Base.raise(field, plan, holder, colors[holder], -1.0 if defending else 1.0)
+		siege.append_array(base.turrets)
+		if base.capitol:
+			siege.append(base.capitol)
+	_line_up(mine, 0, colors[0])
+	_line_up(foes, 1, colors[1])
 	camera.fov = 42
 	camera.far = 420
 	add_child(camera)
@@ -75,23 +94,42 @@ func setup(options: Dictionary) -> void:
 	look = me.pos + Vector2(0, -8)
 	aim_point = me.pos + Vector2(0, -20)
 	_move_camera(1.0)
-	_say(field.goal, 2.4)
+	title = options.get("title", field.goal)
+	if defending and not base_empty():
+		order = "hold"
+	_say(title, 2.8)
 
 
+func base_empty() -> bool:
+	return base == null or base.turrets.is_empty()
+
+
+func holders() -> int:
+	return 0 if defending else 1
+
+
+## A list entry is a machine number, or one of the campaign's units.
 func _line_up(list: Array, team: int, color: Color) -> void:
 	var s := 1.0 if team == 0 else -1.0
 	for i in list.size():
 		var m := Mech.new()
-		m.setup(list[i], team, color, field.home)
+		var unit: Dictionary = list[i] if list[i] is Dictionary else {"kind": list[i], "hp": 1.0, "kills": 0}
+		m.setup(unit.kind, team, color, field.home)
+		m.unit = unit
+		m.armour = m.armour_full * float(unit.hp)
+		m.kills = unit.kills
 		m.cooling *= field.cooling
 		var row := i / 5
 		var in_row := mini(5, list.size() - row * 5)
 		m.pos = Vector2((i % 5 - (in_row - 1) * 0.5) * 15.0, s * (City.HALF.y - 15.0 + row * 9.0))
 		m.hold = m.pos
+		if team == holders() and not base_empty():
+			m.hold = Vector2(m.pos.x * 0.75, field.base_y + s * (28.0 + row * 7.0))
 		m.facing = PI if team == 0 else 0.0
 		m.aim = m.facing
 		if team == 1:
 			m.damage_scale = [0.7, 1.0, 1.15][difficulty]
+		m.damage_scale *= 1.0 + mini(m.kills, 5) * 0.04
 		m.add_battle_parts(color)
 		m.set_led(false)
 		add_child(m)
@@ -276,7 +314,7 @@ func splash(p: Vector2, weapon: Dictionary, team: int, by: Mech) -> void:
 			for o: Obstacle in field.near(p + Vector2(x, y) * r * 0.7):
 				if not seen.has(o):
 					seen[o] = true
-					if not o.dead and o.holds(p, r * 0.8):
+					if not o.dead and (team < 0 or o.team != team) and o.holds(p, r * 0.8):
 						hit_obstacle(o, float(weapon.damage) * 1.1, true)
 
 
@@ -310,6 +348,14 @@ func hit_obstacle(o: Obstacle, amount: float, hot := false) -> void:
 			Sfx.at("clang", at)
 			if hot:
 				explode(o.pos, 3.2)
+		"wall":
+			o.dead = true
+			o.node.queue_free()
+			fx.puff(at + Vector3.UP, 9, 1.5, 0.35, 5.0)
+			fx.debris(at + Vector3.UP, Vector3(o.half.x, 2.0, o.half.y), 14, 6.0)
+			Sfx.at("crumble", at, 0.8)
+		"turret", "capitol", "factory":
+			_ruin(o)
 		"ice", "basalt", "mesa", "cactus":
 			o.dead = true
 			o.node.queue_free()
@@ -327,6 +373,54 @@ func hit_obstacle(o: Obstacle, amount: float, hot := false) -> void:
 			tw.tween_method(func(k: float) -> void: node.quaternion = Quaternion(dir, k * 1.45) * from, 0.0, 1.0, 0.8).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 			fx.puff(at, 5, 0.8, 0.2)
 	field.reweigh(o)
+
+
+## A fort building burns out but leaves its shell behind.
+func _ruin(o: Obstacle) -> void:
+	o.dead = true
+	var big := o.kind != "turret"
+	explode(o.pos, 11.0 if big else 6.0)
+	fx.debris(field.on_ground(o.pos, 2.0), Vector3(o.half.x, 2.5, o.half.y), 34 if big else 10, 10.0)
+	(o.node as MeshInstance3D).material_override = Mats.named("burnt")
+	if o.head:
+		o.head.queue_free()
+		o.head = null
+	create_tween().tween_property(o.node, "scale", Vector3(1.06, 0.3, 1.06), 0.7).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	if big:
+		_say("Capitol destroyed" if o.kind == "capitol" else "Factory destroyed", 2.0)
+
+
+func _step_turrets(delta: float) -> void:
+	for o in base.turrets:
+		if o.dead:
+			continue
+		o.ready_in -= delta
+		o.look_in -= delta
+		if o.look_in <= 0.0 or (o.target and not o.target.alive):
+			o.look_in = randf_range(0.2, 0.35)
+			o.target = null
+			var near: float = Base.GUN.range if field.storm <= 0.0 else 30.0
+			for m in enemies_of(o.team):
+				var d := m.pos.distance_to(o.pos)
+				if d < near and field.blocker(o.pos, m.pos, m.radius, o.team) == null:
+					near = d
+					o.target = m
+		if o.target == null:
+			continue
+		var want := _angle(o.target.pos - o.pos)
+		o.aim += clampf(angle_difference(o.aim, want), -2.4 * delta, 2.4 * delta)
+		o.head.rotation.y = o.aim
+		if o.ready_in > 0.0 or absf(angle_difference(o.aim, want)) > 0.12:
+			continue
+		o.ready_in = Base.GUN.cooldown
+		var dir := Vector3(sin(o.aim), 0, cos(o.aim))
+		var from := Vector3(o.pos.x, 2.7, o.pos.y) + dir * 3.4
+		var a := o.aim + randf_range(-1, 1) * float(Base.GUN.spread)
+		var s := _shot(null, Base.GUN, from, float(Base.GUN.range) / float(Base.GUN.speed) * 1.05)
+		s.team = o.team
+		s.vel = Vector3(sin(a), 0, cos(a)) * float(Base.GUN.speed)
+		fx.muzzle(from, dir, true)
+		Sfx.at("ac", from, 0.8)
 
 
 func _on_building_fell(o: Obstacle) -> void:
@@ -420,7 +514,7 @@ func _rail(m: Mech, w: Dictionary, from: Vector3, f: Vector2) -> void:
 	var s := 1.0
 	var seen := {}
 	while s < length:
-		var o := field.hit(m.pos + f * s)
+		var o := field.hit(m.pos + f * s, m.team)
 		if o and not seen.has(o):
 			seen[o] = true
 			hits.append([s, o])
@@ -535,14 +629,14 @@ func _in_front(m: Mech, dir: Vector2) -> Obstacle:
 	for reach: float in [2.2, 4.4]:
 		var p := m.pos + dir * (m.radius * 0.6 + reach)
 		for o: Obstacle in field.near(p):
-			if not o.dead and not _tramples(m, o) and o.holds(p, 1.0):
+			if not o.dead and o.team != m.team and not _tramples(m, o) and o.holds(p, 1.0):
 				return o
 	return null
 
 
 func _think(m: Mech, delta: float) -> Vector2:
 	m.think -= delta
-	if m.think <= 0.0 or m.target == null or not m.target.alive:
+	if m.think <= 0.0 or m.target == null or not m.target.alive or (m.siege and m.siege.dead):
 		m.think = randf_range(0.35, 0.7)
 		var best := INF
 		m.target = null
@@ -551,15 +645,26 @@ func _think(m: Mech, delta: float) -> Vector2:
 			if d < best:
 				best = d
 				m.target = e
+		m.siege = null
+		if m.team != holders():
+			for o in siege:
+				var d := o.pos.distance_to(m.pos) + (6.0 if o.kind == "turret" else 35.0) + randf() * 6.0
+				if not o.dead and d < best:
+					best = d
+					m.siege = o
 		if randf() < 0.18:
 			m.strafe *= -1.0
-		if m.target:
-			m.blocked_by = field.blocker(m.pos, m.target.pos, m.target.radius)
+		if m.siege:
+			m.blocked_by = field.blocker(m.pos, m.siege.pos, m.siege.half.x * 1.5 + 1.0, m.team)
+		elif m.target:
+			m.blocked_by = field.blocker(m.pos, m.target.pos, m.target.radius, m.team)
 		m.aim_error = randf_range(-1, 1) * (0.06 if m.team == 0 else [0.13, 0.07, 0.035][difficulty])
-	var foe := m.target
-	if foe == null:
+	if m.target == null:
 		return Vector2.ZERO
-	var to := foe.pos - m.pos
+	var foe_pos := m.siege.pos if m.siege else m.target.pos
+	var foe_vel := Vector2.ZERO if m.siege else m.target.vel
+	var foe_radius := m.siege.half.x if m.siege else m.target.radius
+	var to := foe_pos - m.pos
 	var dist := maxf(to.length(), 0.1)
 	var u := to / dist
 	var best_range: float = m.kind.preferred
@@ -570,9 +675,11 @@ func _think(m: Mech, delta: float) -> Vector2:
 	var w1 := m.weapon(1)
 	var heat_max: float = m.kind.heat
 	var cool := m.heat < heat_max * 0.78
-	var lead := foe.pos + foe.vel * (dist / float(w0.speed) if w0.has("speed") else 0.0)
+	var lead := foe_pos + foe_vel * (dist / float(w0.speed) if w0.has("speed") else 0.0)
 	var angle := _angle(lead - m.pos)
 	var orders := order if m.team == 0 else "charge"
+	if m.team == 1 and (militia or (not defending and not base_empty() and time_left > 270.0)):
+		orders = "hold"
 	var move := Vector2.ZERO
 	var wall: Obstacle = null
 	if orders == "hold" and not (sees and dist < best_range * 1.2):
@@ -582,14 +689,14 @@ func _think(m: Mech, delta: float) -> Vector2:
 	elif orders == "escort" and m != me and m.pos.distance_to(me.pos) > 17.0:
 		move = _walk_towards(m, me.pos, delta)
 		wall = _in_front(m, move)
-	elif sees and dist < best_range * 1.15 + foe.radius:
+	elif sees and dist < best_range * 1.15 + foe_radius:
 		var go := 1.0 if dist > best_range else (-1.0 if dist < best_range * 0.55 else 0.0)
 		move = u * go + Vector2(u.y, -u.x) * m.strafe * 0.55
 		if move.length() > 0.1 and field.is_bad(m.pos + move.normalized() * 5.0, float(m.kind.scale) > 1.1):
 			m.strafe *= -1.0
 			move = Vector2.ZERO
 	else:
-		move = _walk_towards(m, foe.pos, delta)
+		move = _walk_towards(m, foe_pos, delta)
 		wall = _in_front(m, move)
 	if m.sidestep > 0.0:
 		m.sidestep -= delta
@@ -605,7 +712,7 @@ func _think(m: Mech, delta: float) -> Vector2:
 	if sees and dist < maxf(w0.range, w1.range) + 4.0:
 		m.turn_to(angle + m.aim_error, delta)
 		if absf(angle_difference(m.aim, angle)) < 0.16 and cool:
-			if dist < float(w0.range) + foe.radius:
+			if dist < float(w0.range) + foe_radius:
 				fire(m, 0, lead)
 			if dist < float(w1.range) and m.heat + float(w1.heat) < heat_max * 0.85:
 				fire(m, 1, lead)
@@ -647,6 +754,8 @@ func step(delta: float) -> void:
 				fx.flame(p, Vector3(0, randf_range(1, 3), 0), randf_range(0.8, 1.4) * float(m.kind.scale))
 				fx.smoke(p + Vector3.UP, 1.1 * float(m.kind.scale), 0.05, 3.5)
 	_separate()
+	if base and over <= 0.0:
+		_step_turrets(delta)
 	for i in range(shots.size() - 1, -1, -1):
 		if _step_shot(shots[i], delta):
 			shots.remove_at(i)
@@ -660,10 +769,37 @@ func step(delta: float) -> void:
 		return
 	var a := living(0).size()
 	var b := living(1).size()
-	if a == 0 or b == 0 or time_left <= 0.0:
-		won = b == 0
+	var razed := base != null and base.capitol != null and base.capitol.dead
+	if a == 0 or b == 0 or razed or time_left <= 0.0:
+		if a > 0 and b > 0:
+			# a lost capitol decides it for the attackers, running out of time for the defenders
+			won = razed != defending
+		else:
+			won = a > 0
 		over = 3.5
-		_say("Victory" if won else ("Attack stalled" if a > 0 else "Defeat"), 3.4)
+		if a > 0 and b > 0:
+			_say("Capitol destroyed" if razed else ("They fall back" if defending else "Attack stalled"), 3.4)
+		else:
+			_say("Victory" if won else "Defeat", 3.4)
+
+
+## Ends the battle early: a retreat, or leaving the rest to be worked out.
+func stop(work_out: bool) -> void:
+	set_physics_process(false)
+	unfinished = work_out
+	won = false
+	finished.emit(false, living(0).size(), living(1).size())
+
+
+## What the campaign needs to know. Also writes each machine's damage back to its unit.
+func outcome() -> Dictionary:
+	for m in mechs:
+		m.unit.hp = clampf(m.armour / m.armour_full, 0.0, 1.0) if m.alive else 0.0
+		m.unit.kills = m.kills
+	var left := 0
+	if base:
+		left = base.standing().size()
+	return {"attacker_won": won != defending and not living(1 if defending else 0).is_empty(), "fort": ceili(left / 2.0), "capitol_lost": base != null and base.capitol != null and base.capitol.dead, "factory_lost": base != null and base.factory != null and base.factory.dead}
 
 
 func _burn(i: int, delta: float) -> void:
@@ -800,7 +936,7 @@ func _step_mech(m: Mech, delta: float) -> void:
 		var into := m.vel.dot(n)
 		if into < 0.0:
 			m.vel -= n * into
-		if m.kind.name == "Rhino":
+		if m.kind.name == "Rhino" and o.team != m.team:
 			hit_obstacle(o, 130.0 * delta)
 
 
@@ -862,7 +998,7 @@ func _step_shot(s: Shot, delta: float) -> bool:
 				else:
 					fx.sparks(s.at, 7 if s.weapon.has("big") else 3, 10.0)
 			return true
-	var o := field.hit(p)
+	var o := field.hit(p, s.team)
 	if o:
 		if s.weapon.has("splash"):
 			splash(p, s.weapon, s.team, s.owner)

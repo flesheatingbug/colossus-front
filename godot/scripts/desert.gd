@@ -42,7 +42,7 @@ func _build() -> void:
 			_simple("cactus", p, 0.6 * s, 10, Props.named("cactus%d" % rng.randi_range(0, 2)), rng.randf() * TAU, Vector3(s, s, s)))
 	for i in 9:
 		var p := Vector2(rng.randf_range(-80, 80), rng.randf_range(-80, 80))
-		if is_free(p, 4.0) and hazard(p) == SAFE:
+		if is_free(p, 4.0) and hazard(p) == SAFE and clear_of(p, 4.0):
 			_fuel(p)
 	_tufts(1100, ["#c8a868", "#b89858", "#a88c50"], [QUICKSAND])
 	_stones(900)

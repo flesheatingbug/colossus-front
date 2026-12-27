@@ -13,16 +13,18 @@ const MOUSE := {"fire": MOUSE_BUTTON_LEFT, "heavy": MOUSE_BUTTON_RIGHT, "zoom_in
 var ui := CanvasLayer.new()
 var battle: Battle
 var backdrop: Node3D
-var menu: Control
-var options := {"machine": 3, "allies": 2, "foes": 3, "difficulty": 1, "terrain": 4}
+var menu: Control ## Title menus and the battle display; one at a time.
+var overlay: VBoxContainer ## A dialog over a battle or the title.
+var map_screen: CampaignScreen
+var options := {"machine": 3, "allies": 2, "foes": 3, "difficulty": 1, "terrain": 4, "fort": 0}
+var setup := {"empire": 0, "size": 1, "difficulty": 1, "fog": 0, "battles": 0}
+const SIZES := [24, 42, 72]
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_bind_controls()
 	add_child(ui)
-	ui.add_child(Control.new())
-	(ui.get_child(0) as Control).theme = _theme()
 	if "--battle" in OS.get_cmdline_user_args():
 		start_battle()
 	else:
@@ -59,6 +61,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	elif event.is_action_pressed("pause") and battle and battle.over <= 0.0:
+		get_viewport().set_input_as_handled()
 		if get_tree().paused:
 			_resume()
 		else:
@@ -74,79 +77,114 @@ func _notification(what: int) -> void:
 
 func _clear() -> void:
 	get_tree().paused = false
-	if menu:
-		menu.queue_free()
-		menu = null
+	for n: Node in [menu, battle, map_screen]:
+		if n:
+			n.queue_free()
+	menu = null
+	battle = null
+	map_screen = null
+	if overlay:
+		Kit.close(overlay)
+		overlay = null
 
 
 func show_title() -> void:
 	_clear()
-	if battle:
-		battle.queue_free()
-		battle = null
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	Sfx.music("title")
 	if backdrop == null:
 		_make_backdrop()
-	menu = _box(Vector2(64, 0), 460)
-	var col := menu.get_child(1) as VBoxContainer
-	var title := Label.new()
-	title.text = "Colossus\nFront"
-	title.add_theme_font_size_override("font_size", 92)
+	_title_menu()
+
+
+func _side_menu() -> VBoxContainer:
+	if menu:
+		menu.queue_free()
+	var col := Kit.side(ui, 64, 460)
+	menu = col.get_meta("root")
+	return col
+
+
+func _title_menu() -> void:
+	var col := _side_menu()
+	var title := Kit.heading(col, "Colossus\nFront", 92)
+	title.add_theme_font_override("font", Kit.medium())
 	title.add_theme_constant_override("line_spacing", -34)
 	title.add_theme_constant_override("outline_size", 14)
 	title.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.6))
-	col.add_child(title)
-	var machines := GameData.MACHINES.map(func(m: Dictionary) -> String: return m.name)
-	_choice(col, "Your machine", machines, options.machine, func(i: int) -> void:
-		options.machine = i
-		_show_machine())
-	var note := Label.new()
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note.add_theme_font_size_override("font_size", 17)
-	note.add_theme_color_override("font_color", Color("#e2c98c"))
-	note.text = GameData.TERRAINS[options.terrain].note
-	_choice(col, "Terrain", GameData.TERRAINS.map(func(t: Dictionary) -> String: return t.name), options.terrain, func(i: int) -> void:
-		options.terrain = i
-		note.text = GameData.TERRAINS[i].note)
-	col.add_child(note)
-	_choice(col, "Allies", ["None", "1", "2", "3", "4", "5", "6", "7", "8", "9"], options.allies, func(i: int) -> void: options.allies = i)
-	_choice(col, "Enemies", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], options.foes - 1, func(i: int) -> void: options.foes = i + 1)
-	_choice(col, "Difficulty", ["Recruit", "Commander", "Warlord"], options.difficulty, func(i: int) -> void: options.difficulty = i)
-	_choice(col, "Graphics", Settings.QUALITY_NAMES, Settings.quality, func(i: int) -> void:
+	var saved := Campaign.exists()
+	var first: Button
+	if saved:
+		first = Kit.button(col, "Continue campaign", _continue, true)
+	var fresh := Kit.button(col, "New campaign", _campaign_menu, not saved)
+	Kit.button(col, "Single battle", _battle_menu)
+	Kit.choice(col, "Graphics", Settings.QUALITY_NAMES, Settings.quality, func(i: int) -> void:
 		Settings.quality = i
 		Settings.save()
 		backdrop.queue_free()
 		_make_backdrop())
-	_button(col, "Start battle", start_battle, true)
-	_sound_buttons(col)
-	_button(col, "Quit", func() -> void: get_tree().quit())
+	Kit.sound_buttons(col)
+	Kit.button(col, "Quit", func() -> void: get_tree().quit())
+	(first if first else fresh).grab_focus.call_deferred()
 
 
-func start_battle() -> void:
-	_clear()
+func _campaign_menu() -> void:
+	var col := _side_menu()
+	Kit.heading(col, "New campaign", 46)
+	Kit.label(col, "Conquer seven tenths of the continent, or wipe out all four rival empires.", 18, Kit.PALE)
+	Kit.choice(col, "Your empire", GameData.EMPIRES.map(func(e: Dictionary) -> String: return e.name), setup.empire, func(i: int) -> void:
+		setup.empire = i
+		_show_machine())
+	Kit.choice(col, "Continent", ["Small, 24 countries", "Medium, 42 countries", "Classic, 72 countries"], setup.size, func(i: int) -> void: setup.size = i)
+	Kit.choice(col, "Difficulty", GameData.DIFFICULTIES, setup.difficulty, func(i: int) -> void: setup.difficulty = i)
+	Kit.choice(col, "Fog of war", ["On", "Off"], setup.fog, func(i: int) -> void: setup.fog = i)
+	Kit.choice(col, "Battles", ["Ask me each time", "Always worked out"], setup.battles, func(i: int) -> void: setup.battles = i)
+	if Campaign.exists():
+		Kit.label(col, "Starting a new campaign replaces your saved one.", 17, Color("#ff8a5c"))
+	Kit.button(col, "Start campaign", _new_campaign, true).grab_focus.call_deferred()
+	Kit.button(col, "Back", _title_menu)
+	_show_machine()
+
+
+func _battle_menu() -> void:
+	var col := _side_menu()
+	Kit.heading(col, "Single battle", 46)
+	Kit.choice(col, "Your machine", GameData.MACHINES.map(func(m: Dictionary) -> String: return m.name), options.machine, func(i: int) -> void:
+		options.machine = i
+		_show_machine())
+	var note := Label.new()
+	Kit.choice(col, "Terrain", GameData.TERRAINS.map(func(t: Dictionary) -> String: return t.name), options.terrain, func(i: int) -> void:
+		options.terrain = i
+		note.text = GameData.TERRAINS[i].note)
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.add_theme_font_size_override("font_size", 17)
+	note.add_theme_color_override("font_color", Color("#e2c98c"))
+	note.text = GameData.TERRAINS[options.terrain].note
+	col.add_child(note)
+	Kit.choice(col, "Allies", ["None", "1", "2", "3", "4", "5", "6", "7", "8", "9"], options.allies, func(i: int) -> void: options.allies = i)
+	Kit.choice(col, "Enemies", ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"], options.foes - 1, func(i: int) -> void: options.foes = i + 1)
+	Kit.choice(col, "Enemy fort", GameData.FORTS, options.fort, func(i: int) -> void: options.fort = i)
+	Kit.choice(col, "Difficulty", GameData.DIFFICULTIES, options.difficulty, func(i: int) -> void: options.difficulty = i)
+	Kit.button(col, "Start battle", start_battle, true).grab_focus.call_deferred()
+	Kit.button(col, "Back", _title_menu)
+	_show_machine()
+
+
+# ----- battles -----
+
+func _open_battle(plan: Dictionary) -> void:
 	if backdrop:
 		backdrop.queue_free()
 		backdrop = null
-	if battle:
-		battle.queue_free()
-		await get_tree().process_frame
-	var pick := func() -> int: return clampi(int(options.machine) + randi_range(-2, 2), 0, 8)
-	var mine: Array = [options.machine]
-	for i in int(options.allies):
-		mine.append(pick.call())
-	var foes: Array = []
-	for i in int(options.foes):
-		foes.append(pick.call())
 	battle = Battle.new()
 	battle.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(battle)
-	battle.setup({"mine": mine, "foes": foes, "difficulty": options.difficulty, "terrain": options.terrain})
+	battle.setup(plan)
 	var hud := Hud.new()
 	hud.battle = battle
-	battle.finished.connect(_on_finished)
+	hud.text = battle.title
+	hud.text_time = 2.8
 	menu = Control.new()
-	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(menu)
 	menu.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -156,42 +194,137 @@ func start_battle() -> void:
 	Sfx.play("door")
 
 
-var overlay: Control
+func start_battle() -> void:
+	_clear()
+	await get_tree().process_frame
+	var pick := func() -> int: return clampi(int(options.machine) + randi_range(-2, 2), 0, 8)
+	var mine: Array = [options.machine]
+	for i in int(options.allies):
+		mine.append(pick.call())
+	var foes: Array = []
+	for i in int(options.foes):
+		foes.append(pick.call())
+	_open_battle({"mine": mine, "foes": foes, "difficulty": options.difficulty, "terrain": options.terrain, "base": {"fort": options.fort, "capitol": options.fort > 0}})
+	battle.finished.connect(_on_finished)
+
+
+## Plays one of the campaign's battles. Returns {} if the player leaves it to be worked out.
+func _fight(b: Dictionary) -> Dictionary:
+	var attacking: bool = b.attacker == map_screen.campaign.me
+	var strongest_first := func(x: Dictionary, y: Dictionary) -> bool: return x.kind > y.kind
+	var mine: Array = (b.attackers if attacking else b.defenders).duplicate()
+	var foes: Array = (b.defenders if attacking else b.attackers).duplicate()
+	mine.sort_custom(strongest_first)
+	map_screen.hide()
+	_open_battle({
+		"mine": mine, "foes": foes,
+		"mine_empire": b.attacker if attacking else b.defender, "foes_empire": b.defender if attacking else b.attacker,
+		"difficulty": map_screen.campaign.difficulty, "terrain": b.terrain, "defending": not attacking,
+		"base": {"fort": b.fort, "capitol": b.capitol, "factory": b.factory},
+		"title": ("Take %s" if attacking else "Defend %s") % b.name,
+	})
+	await battle.finished
+	var result := battle.outcome()
+	if battle.unfinished:
+		b.fort = mini(b.fort, result.fort)
+		var hurt := result
+		result = map_screen.campaign.work_out(b)
+		result.fort = mini(b.fort, result.fort)
+		result.capitol_lost = hurt.capitol_lost
+		result.factory_lost = hurt.factory_lost
+	battle.queue_free()
+	battle = null
+	menu.queue_free()
+	menu = null
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	Sfx.music("map")
+	map_screen.show()
+	return result
 
 
 func _pause() -> void:
+	if overlay:
+		return
 	get_tree().paused = true
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	overlay = _box(Vector2.ZERO, 620, true)
-	var col := overlay.get_child(0) as VBoxContainer
-	_heading(col, "Paused")
-	_text(col, "Move with WASD and aim with the mouse. Left button fires the main weapon, right button the heavy one. Q switches machine, Space flushes coolant once, 1 to 3 give squad orders, T toggles autopilot, the wheel zooms and F11 changes full screen. Gamepads work too.")
-	_button(col, "Resume", _resume, true)
-	_sound_buttons(col)
-	_button(col, "Leave battle", func() -> void:
-		overlay.queue_free()
-		show_title())
+	overlay = Kit.dialog(ui, 640)
+	Kit.heading(overlay, "Paused")
+	Kit.label(overlay, "Move with WASD and aim with the mouse. Left button fires the main weapon, right button the heavy one. Q switches machine, Space flushes coolant once, 1 to 3 give squad orders, T toggles autopilot, the wheel zooms and F11 changes full screen. Gamepads work too.", 18)
+	Kit.button(overlay, "Resume", _resume, true).grab_focus.call_deferred()
+	if map_screen:
+		Kit.button(overlay, "Work out the rest for me", func() -> void: _stop_battle(true))
+		Kit.button(overlay, "Retreat and lose the battle", func() -> void: _stop_battle(false))
+	Kit.sound_buttons(overlay)
+	Kit.button(overlay, "Quit to title, and replay this round later" if map_screen else "Leave battle", show_title)
 
 
 func _resume() -> void:
-	overlay.queue_free()
+	Kit.close(overlay)
+	overlay = null
 	get_tree().paused = false
 	Input.mouse_mode = Input.MOUSE_MODE_CONFINED_HIDDEN
-	Sfx.play("ui")
+
+
+func _stop_battle(work_out: bool) -> void:
+	_resume()
+	battle.stop(work_out)
 
 
 func _on_finished(won: bool, mine: int, foes: int) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	overlay = _box(Vector2.ZERO, 520, true)
-	var col := overlay.get_child(0) as VBoxContainer
-	_heading(col, "Battle won" if won else "Battle lost")
-	_text(col, "%d of your %d machines survived. %d of %d enemies are still standing." % [mine, int(options.allies) + 1, foes, options.foes])
-	_button(col, "Fight again", func() -> void:
-		overlay.queue_free()
-		start_battle(), true)
-	_button(col, "Title screen", func() -> void:
-		overlay.queue_free()
-		show_title())
+	overlay = Kit.dialog(ui, 520)
+	Kit.heading(overlay, "Battle won" if won else "Battle lost")
+	Kit.label(overlay, "%d of your %d machines survived. %d of %d enemies are still standing." % [mine, int(options.allies) + 1, foes, options.foes])
+	Kit.button(overlay, "Fight again", start_battle, true).grab_focus.call_deferred()
+	Kit.button(overlay, "Title screen", show_title)
+
+
+# ----- the campaign -----
+
+func _loading(text: String) -> void:
+	var col := Kit.dialog(ui, 460)
+	Kit.heading(col, text, 30).horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	overlay = col
+	Sfx.play("door")
+	for n in 2:
+		await get_tree().process_frame
+
+
+func _new_campaign() -> void:
+	await _loading("Surveying the continent")
+	var c := Campaign.start({"empire": setup.empire, "size": SIZES[setup.size], "difficulty": setup.difficulty, "fog": setup.fog == 0, "hands_on": setup.battles == 0})
+	c.save()
+	await _show_map(c)
+
+
+func _continue() -> void:
+	await _loading("Loading your campaign")
+	var c := Campaign.load_saved()
+	if c:
+		await _show_map(c)
+		return
+	Kit.close(overlay)
+	overlay = Kit.dialog(ui, 560)
+	Kit.heading(overlay, "That save can't be opened", 32)
+	Kit.label(overlay, "The saved campaign is damaged or from another version of the game. It stays where it is until you start a new campaign.")
+	Kit.button(overlay, "Close", func() -> void:
+		Kit.close(overlay)
+		overlay = null, true).grab_focus.call_deferred()
+
+
+func _show_map(c: Campaign) -> void:
+	for e in range(-1, 5):
+		await Portraits.take(self, e)
+	_clear()
+	if backdrop:
+		backdrop.queue_free()
+		backdrop = null
+	map_screen = CampaignScreen.new()
+	map_screen.campaign = c
+	map_screen.fight = _fight
+	map_screen.quit_to_title.connect(show_title)
+	ui.add_child(map_screen)
+	Sfx.music("map")
 
 
 # ----- title scene -----
@@ -238,7 +371,7 @@ func _show_machine() -> void:
 		old.name = "Old"
 		old.queue_free()
 	var m := Mech.new()
-	m.setup(options.machine, 0, GameData.EMPIRES[0].color)
+	m.setup(options.machine, 0, GameData.EMPIRES[setup.empire].color)
 	m.name = "Star"
 	backdrop.add_child(m)
 	m.pos = Vector2(13.4, 13.5)
@@ -253,132 +386,3 @@ func _process(_delta: float) -> void:
 		if m:
 			m.aim = -0.42 + sin(Time.get_ticks_msec() * 0.0005) * 0.2
 			m.animate(0.0)
-
-
-# ----- widgets -----
-
-func _theme() -> Theme:
-	var t := Theme.new()
-	t.default_font = load("res://assets/fonts/ChakraPetch-Medium.ttf")
-	t.default_font_size = 20
-	var style := func(bg: Color, edge: Color) -> StyleBoxFlat:
-		var s := StyleBoxFlat.new()
-		s.bg_color = bg
-		s.border_color = edge
-		s.set_border_width_all(2)
-		s.set_corner_radius_all(3)
-		s.content_margin_left = 16
-		s.content_margin_right = 16
-		s.content_margin_top = 8
-		s.content_margin_bottom = 8
-		return s
-	for type in ["Button", "OptionButton"]:
-		t.set_stylebox("normal", type, style.call(Color(0.07, 0.08, 0.1, 0.92), Color(0.36, 0.39, 0.44)))
-		t.set_stylebox("hover", type, style.call(Color(0.14, 0.16, 0.19, 0.95), Color("#ffc22e")))
-		t.set_stylebox("pressed", type, style.call(Color(0.2, 0.22, 0.26, 0.95), Color("#ffc22e")))
-		t.set_stylebox("focus", type, style.call(Color(0, 0, 0, 0), Color("#ffc22e")))
-	t.set_stylebox("panel", "PopupMenu", style.call(Color(0.06, 0.07, 0.09), Color(0.36, 0.39, 0.44)))
-	return t
-
-
-func _box(at: Vector2, width: float, centred := false) -> Control:
-	var holder := Control.new() if not centred else ColorRect.new()
-	holder.theme = (ui.get_child(0) as Control).theme
-	holder.set_anchors_preset(Control.PRESET_FULL_RECT)
-	if centred:
-		(holder as ColorRect).color = Color(0, 0, 0, 0.62)
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 10)
-	col.custom_minimum_size.x = width
-	col.set_anchors_preset(Control.PRESET_CENTER if centred else Control.PRESET_CENTER_LEFT)
-	col.grow_horizontal = Control.GROW_DIRECTION_BOTH if centred else Control.GROW_DIRECTION_END
-	col.grow_vertical = Control.GROW_DIRECTION_BOTH
-	if not centred:
-		col.offset_left = at.x
-		var fade := Gradient.new()
-		fade.set_color(0, Color(0.01, 0.012, 0.02, 0.94))
-		fade.set_color(1, Color(0.01, 0.012, 0.02, 0.0))
-		fade.set_offset(0, 0.45)
-		var shade := TextureRect.new()
-		shade.texture = GradientTexture2D.new()
-		(shade.texture as GradientTexture2D).gradient = fade
-		shade.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		shade.set_anchors_preset(Control.PRESET_LEFT_WIDE)
-		shade.offset_right = width * 1.75
-		holder.add_child(shade)
-	holder.add_child(col)
-	ui.add_child(holder)
-	return holder
-
-
-func _heading(col: Control, text: String) -> void:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_override("font", load("res://assets/fonts/ChakraPetch-Bold.ttf"))
-	l.add_theme_font_size_override("font_size", 46)
-	col.add_child(l)
-
-
-func _text(col: Control, text: String) -> void:
-	var l := Label.new()
-	l.text = text
-	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.add_theme_color_override("font_color", Color("#d5d9df"))
-	col.add_child(l)
-
-
-func _button(col: Control, text: String, action: Callable, main := false) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size.y = 46
-	b.pressed.connect(func() -> void:
-		Sfx.play("ui")
-		action.call())
-	if main:
-		var s := (ui.get_child(0) as Control).theme.get_stylebox("normal", "Button").duplicate() as StyleBoxFlat
-		s.bg_color = Color("#f2b01e")
-		s.border_color = Color("#ffdc7c")
-		var h := s.duplicate() as StyleBoxFlat
-		h.bg_color = Color("#ffc64a")
-		b.add_theme_stylebox_override("normal", s)
-		b.add_theme_stylebox_override("hover", h)
-		b.add_theme_stylebox_override("pressed", h)
-		for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
-			b.add_theme_color_override(c, Color("#1a1300"))
-		b.grab_focus.call_deferred()
-	col.add_child(b)
-	return b
-
-
-func _choice(col: Control, label: String, items: Array, now: int, changed: Callable) -> void:
-	var row := HBoxContainer.new()
-	var l := Label.new()
-	l.text = label
-	l.custom_minimum_size.x = 160
-	row.add_child(l)
-	var o := OptionButton.new()
-	o.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for i: String in items:
-		o.add_item(i)
-	o.select(now)
-	o.item_selected.connect(func(i: int) -> void:
-		Sfx.play("ui")
-		changed.call(i))
-	row.add_child(o)
-	col.add_child(row)
-
-
-func _sound_buttons(col: Control) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 10)
-	col.add_child(row)
-	for id: String in ["music", "sound"]:
-		var b: Button = _button(row, "", func() -> void: pass)
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var show := func() -> void: b.text = "%s: %s" % [id.capitalize(), "on" if Settings.get(id) else "off"]
-		show.call()
-		b.pressed.connect(func() -> void:
-			Settings.set(id, not Settings.get(id))
-			Settings.save()
-			show.call())

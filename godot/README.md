@@ -1,6 +1,6 @@
 # Colossus Front, desktop version
 
-A rebuild of the game in [Godot](https://godotengine.org) 4.8, with no browser needed. It has single battles on all five terrains: pick a machine, terrain, allies and enemies, then fight from opposite ends of the field. The campaign map is still to come.
+A rebuild of the game in [Godot](https://godotengine.org) 4.8, with no browser needed. It has the full campaign, and single battles on all five terrains.
 
 ## Run it
 
@@ -14,7 +14,24 @@ To make a stand-alone game, use **Project > Export** and choose Linux or Windows
 
 It needs a graphics card with Vulkan. If it runs slowly, lower **Graphics** on the title screen.
 
-## Controls
+## Campaign
+
+Conquer seven tenths of the continent, or wipe out all four rival empires. Every campaign gets a new continent of 24, 42 or 72 countries.
+
+1. Build a factory in your capitol, then build machines in it.
+2. Click a country, tick the machines to send, press **Send**, then click a gold country to attack or a green one to move.
+3. Press **End round**. When armies meet you can take command, or let the battle be worked out.
+
+- Countries pay every round, but only half if your land no longer joins them to a capitol. Cut-off countries can't repair or build.
+- Machines keep their damage and kills between battles. Kills make them hit harder.
+- An empty country falls without a fight, even with a fort.
+- In battle, a fort adds walls and turrets. Destroying the capitol wins the battle for the attackers; running out of time wins it for the defenders.
+- Pause a battle to retreat or to have the rest worked out.
+- The campaign saves itself after every order. Quitting during a battle takes you back to the start of that round.
+
+On the map, drag to move, use the wheel to zoom, and right-click or press Esc to cancel.
+
+## Battle controls
 
 | Action | Keyboard and mouse | Gamepad |
 |---|---|---|
@@ -50,6 +67,11 @@ It needs a graphics card with Vulkan. If it runs slowly, lower **Graphics** on t
 
 | Path | What it holds |
 |---|---|
+| `scripts/campaign.gd` | Campaign rules, rival empires, saving |
+| `scripts/world_map.gd` | Makes each continent |
+| `scripts/campaign_screen.gd`, `map_view.gd` | The campaign's panels and the map itself |
+| `scripts/main.gd`, `kit.gd` | Menus, starting battles, and the shared look of buttons and dialogs |
+| `scripts/base.gd` | Forts, capitols and factories in battle |
 | `scripts/battle.gd` | Movement, weapons, heat, enemy decisions, camera |
 | `scripts/field.gd` | What all terrains share: obstacles, hazards, ground height, pathfinding |
 | `scripts/city.gd` | City layout, buildings and how they collapse |
@@ -62,9 +84,13 @@ It needs a graphics card with Vulkan. If it runs slowly, lower **Graphics** on t
 | `assets/data/machines.json` | The shape of each machine, part by part |
 | `shaders/` | Armour, building walls, wet streets, smoke and fire |
 
-To check the rules without graphics, run battles on every terrain at full speed:
+These checks need no graphics:
 
-    godot --headless --path godot res://tests/simulate.tscn -- 2
+    godot --headless --path godot res://tests/simulate.tscn -- 4    # battles on every terrain, with and without forts
+    godot --headless --path godot res://tests/campaign.tscn -- 6    # campaign rules, saves and whole campaigns
+    godot --headless --path godot res://tests/flow.tscn             # plays rounds through the real screens
+
+The last one replaces the saved campaign, so set `XDG_DATA_HOME` to a temporary folder first if you have one going.
 
 ## Credits
 

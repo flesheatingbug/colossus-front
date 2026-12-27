@@ -80,6 +80,12 @@ func _draw() -> void:
 	draw_line(c - Vector2(0, 86), c + Vector2(0, 86), Color(0.3, 0.55, 0.35, 0.2))
 	var f := m.forward()
 	draw_line(c, c + f * 80, Color(1, 1, 1, 0.25), 1.0, true)
+	if battle.base:
+		for o: Obstacle in battle.base.turrets + [battle.base.capitol, battle.base.factory]:
+			if o and not o.dead:
+				var r := 4.0 if o.kind == "turret" else 7.0
+				var at := c + ((o.pos - m.pos) * 0.9).limit_length(80)
+				draw_rect(Rect2(at - Vector2(r, r), Vector2(r, r) * 2), Color("#ffd23c") if o.kind == "capitol" else (Color("#5fae74") if o.team == 0 else Color("#c8452e")))
 	for q in battle.mechs:
 		var hidden := q.team != 0 and (battle.field.storm > 0.0 or (battle.field.hides_from_radar and q.pos.distance_to(m.pos) > 45.0))
 		if q.alive and q != m and not hidden:

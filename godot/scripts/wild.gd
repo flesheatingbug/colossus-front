@@ -54,6 +54,9 @@ func _shape_land() -> void:
 			var drop: float = sink.get(int(hazards[i]), 0.0)
 			if drop > 0.0:
 				h = -drop + h * 0.1
+			if has_base:
+				var out := (p - Vector2(0, base_y)).abs() - Base.HALF
+				h *= clampf(maxf(out.x, out.y) / 7.0 - 0.3, 0.0, 1.0)
 			heights[i] = h * clampf((HALF.y - 22.0 - absf(p.y)) / 9.0, 0.0, 1.0)
 	for pass_ in 2:
 		var s := heights.duplicate()
@@ -147,7 +150,7 @@ func _stones(count: int) -> void:
 	var lists := [[], [], []]
 	for i in int(count * [0.35, 0.7, 1.0][Settings.quality]):
 		var p := Vector2(rng.randf_range(-HALF.x, HALF.x), rng.randf_range(-HALF.y + 22, HALF.y - 22))
-		if hazard(p) in [LAVA, ICE]:
+		if hazard(p) in [LAVA, ICE] or in_base(p, 1.0):
 			continue
 		var s := pow(rng.randf(), 4.0) * 0.8 + 0.07
 		lists[i % 3].append([on_ground(p, -s * 0.15), rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.6, 1.0), s), Color.WHITE])
@@ -176,7 +179,7 @@ func _tufts(count: int, tones: Array, avoid: Array) -> void:
 	var list := []
 	for i in int(count * [0.2, 0.55, 1.0][Settings.quality]):
 		var p := Vector2(rng.randf_range(-HALF.x, HALF.x), rng.randf_range(-HALF.y + 22, HALF.y - 22))
-		if hazard(p) in avoid:
+		if hazard(p) in avoid or in_base(p, 0.5):
 			continue
 		var s := rng.randf_range(0.5, 1.15)
 		list.append([on_ground(p, -0.05), rng.randf() * TAU, Vector3(s, s * rng.randf_range(0.7, 1.2), s), Color(String(tones[rng.randi() % tones.size()])).srgb_to_linear()])

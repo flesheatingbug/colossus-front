@@ -7,7 +7,7 @@ It is a modern tribute to *Cyber Empires* (Silicon Knights, 1992, *Steel Empire*
 ## Two versions
 
 - **Browser version** (this folder): the full game, with campaign, map and five terrains.
-- **Desktop version** (`godot/`): a rebuild in Godot 4.8 that needs no browser. So far it has single battles on all five terrains. See [godot/README.md](godot/README.md).
+- **Desktop version** (`godot/`): a rebuild in Godot 4.8 that needs no browser. It has the full campaign and single battles on all five terrains. See [godot/README.md](godot/README.md).
 
 ## Play the browser version
 

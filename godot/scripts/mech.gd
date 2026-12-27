@@ -32,8 +32,11 @@ var hold := Vector2.ZERO
 var ground := 0.0
 var last_hazard := 0
 
+var unit := {} ## The campaign's record of this machine.
+
 # steering memory
 var target: Mech
+var siege: Obstacle ## A turret or capitol to go for instead, when it is nearer.
 var think := 0.0
 var strafe := 1.0
 var blocked_by: Obstacle
