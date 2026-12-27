@@ -185,7 +185,7 @@ func animate(delta: float) -> void:
 	position = Vector3(pos.x, absf(cos(stride)) * 0.16 * moving * float(kind.scale), pos.y)
 	rotation.y = facing
 	kick *= exp(-delta * 11.0)
-	hit_glow = maxf(0.0, hit_glow - delta * 6.0)
+	hit_glow = maxf(0.0, hit_glow - delta * 1.2)
 	torso.set_instance_shader_parameter("hit", hit_glow)
 	var turn := angle_difference(facing, aim)
 	torso.rotation = Vector3(0.28 if shut_down else sin(stride * 2.0) * 0.012 * moving, turn, sin(stride) * 0.03 * moving)

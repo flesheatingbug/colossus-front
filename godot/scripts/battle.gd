@@ -200,7 +200,7 @@ func hurt(m: Mech, amount: float, by: Mech) -> void:
 	if not m.alive or over > 0.0:
 		return
 	m.armour -= amount * (by.damage_scale if by else 1.0)
-	m.hit_glow = minf(1.0, m.hit_glow + amount * 0.03)
+	m.hit_glow = minf(0.12, m.hit_glow + amount * 0.008)
 	var at := Vector3(m.pos.x, 2.0, m.pos.y)
 	if m == me and amount > 2.0:
 		Sfx.play("hurt", clampf(amount / 22.0, 0.25, 1.0))
