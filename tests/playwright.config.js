@@ -2,8 +2,8 @@ const { defineConfig } = require("@playwright/test");
 
 module.exports = defineConfig({
   testDir: __dirname,
-  timeout: 120_000,
-  expect: { timeout: 30_000 }, // CI draws the 3D scenes without a graphics card
+  timeout: 60_000,
+  expect: { timeout: 30_000 },
   fullyParallel: true,
   workers: 2,
   forbidOnly: !!process.env.CI,

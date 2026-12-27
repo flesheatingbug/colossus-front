@@ -10,7 +10,10 @@ const errors = [];
 test.beforeEach(async ({ page }) => {
   errors.length = 0;
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  page.on("console", (m) => {
+    // three.js reports missing WebGL here, and the game carries on without it.
+    if (m.type() === "error" && !m.text().startsWith("THREE.WebGLRenderer")) errors.push(m.text());
+  });
   // The web fonts are optional, so the checks don't depend on the network.
   await page.route(/^https?:/, (route) => route.fulfill({ contentType: "text/css", body: "" }));
 });
@@ -18,6 +21,16 @@ test.afterEach(() => expect(errors, "script errors").toEqual([]));
 
 const doorsOpen = (page) => expect(page.locator("body")).not.toHaveClass(/shut/);
 const readSave = (page) => page.evaluate((key) => JSON.parse(localStorage.getItem(key)), SAVE);
+
+// Without a graphics card the 3D title scene can take over a minute to draw, so only the test about it
+// draws it. The game falls back to a map without 3D when WebGL is missing.
+const withoutWebGL = (page) =>
+  page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+      return type.includes("webgl") ? null : real.call(this, type, ...rest);
+    };
+  });
 
 async function startMapOnly(page) {
   await page.getByRole("button", { name: "Map only" }).click();
@@ -34,6 +47,8 @@ async function endRound(page, next) {
 }
 
 test("title screen loads and draws its 3D scene", async ({ page }) => {
+  test.setTimeout(300_000);
+  await page.setViewportSize({ width: 640, height: 400 });
   await page.goto(GAME);
   await expect(page.getByRole("heading", { name: "Colossus Front" })).toBeVisible();
   await expect(page.locator("#resume")).toBeHidden();
@@ -42,12 +57,8 @@ test("title screen loads and draws its 3D scene", async ({ page }) => {
 });
 
 test("one Map only round, and resume after a reload", async ({ page }) => {
-  // The game's own Fast graphics setting: without a graphics card, High takes about 15 seconds a click.
-  await page.setViewportSize({ width: 800, height: 600 });
-  // Set it on the page, not in an init script: writing localStorage there can lose the save on reload.
+  await withoutWebGL(page);
   await page.goto(GAME);
-  await page.getByLabel("Graphics").selectOption("Fast");
-  await page.reload();
   await startMapOnly(page);
   await expect(page.locator("#tTurn")).toHaveText("1");
   await endRound(page, 2);
@@ -66,17 +77,9 @@ test("one Map only round, and resume after a reload", async ({ page }) => {
 });
 
 test.describe("damaged save", () => {
-  // These are about the save, not the 3D title scene, so they skip WebGL to stay quick.
   test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      const real = HTMLCanvasElement.prototype.getContext;
-      HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
-        return type.includes("webgl") ? null : real.call(this, type, ...rest);
-      };
-    });
+    await withoutWebGL(page);
     await page.goto(GAME);
-    // three.js logs an error when WebGL is missing, and the game carries on without it.
-    errors.length = 0;
   });
 
   const rival = (d) => d.t.find((t) => t.o >= 0 && t.o !== d.me);
@@ -84,7 +87,6 @@ test.describe("damaged save", () => {
   const reloadWith = async (page, text) => {
     await page.evaluate(([key, value]) => localStorage.setItem(key, value), [SAVE, text]);
     await page.reload();
-    errors.length = 0;
   };
 
   const refused = {
