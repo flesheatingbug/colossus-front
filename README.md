@@ -51,6 +51,13 @@ The code is in `src/`, joined in number order. `index.html` is generated, so edi
 
     python3 build.py
 
+Every pull request is checked: `index.html` must match `src/`, and a headless browser plays a round and resumes the saved campaign. To run the browser checks yourself (needs Node.js):
+
+    cd tests
+    npm install
+    npx playwright install chromium
+    npm test
+
 Everything visual and audible is generated in code: there are no image, model or sound files.
 
 ## Credits

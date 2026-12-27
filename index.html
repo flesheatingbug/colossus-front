@@ -306,8 +306,13 @@ function newGame(o){const land=innerWidth>=innerHeight*.9,[w,h]=land?[1180,800]:
  S.t.forEach((t,i)=>{if(t.o<0&&rnd()<.3)t.u=Array.from({length:1+(rnd()<.4)},()=>mk(rnd()<.7?0:1))});
  sel=caps[S.me];save()}
 function save(){try{localStorage.setItem("colossus1",JSON.stringify({...S,uid}))}catch(e){}}
-function loadSave(d){S=d;uid=d.uid||1e6;M=genMap(S.seed,S.n,S.w,S.h);if(!S.v){S.v=2;S.t.forEach(t=>t.u.forEach(u=>delete u.ord))}S.t.length=Math.min(S.t.length,M.n);while(S.t.length<M.n)S.t.push({o:-1,u:[],cap:0,fort:0,fac:null});sel=own(S.me)[0]??-1}
+function loadSave(d){S=d;uid=d.uid||1e6;M=genMap(S.seed,S.n,S.w,S.h);if(!S.v){S.v=2;S.t.forEach(t=>t.u.forEach(u=>delete u.ord))}S.t.length=Math.min(S.t.length,M.n);while(S.t.length<M.n)S.t.push({o:-1,u:[],cap:0,fort:0,fac:null});S.t.forEach(t=>t.u.forEach(u=>{if(!M.T[u.ord])delete u.ord}));sel=own(S.me)[0]??-1}
 function peek(){try{return JSON.parse(localStorage.getItem("colossus1"))}catch(e){return null}}
+// A damaged save must be refused before it loads: some faults only show up later, in the middle of ending a turn.
+function usable(d){const int=(v,a,b)=>Number.isInteger(v)&&v>=a&&v<=b,num=Number.isFinite,cls=v=>int(v,0,C.length-1);
+ const unit=u=>u&&cls(u.c)&&num(u.hp)&&num(u.k),bay=b=>b===null||b&&cls(b.c)&&num(b.l);
+ const land=t=>t&&int(t.o,-1,EMP.length-1)&&int(t.fort,0,3)&&Array.isArray(t.u)&&t.u.every(unit)&&(!t.fac||int(t.fac.lvl,1,3)&&Array.isArray(t.fac.bays)&&t.fac.bays.every(bay));
+ return !!d&&num(d.seed)&&int(d.n,5,200)&&int(d.w,200,3000)&&int(d.h,200,3000)&&int(d.me,0,EMP.length-1)&&int(d.diff,0,2)&&num(d.turn)&&Array.isArray(d.cr)&&d.cr.length===EMP.length&&d.cr.every(num)&&Array.isArray(d.dead)&&Array.isArray(d.t)&&d.t.every(land)&&d.t.some(t=>t.o===d.me)}
 
 // ===== Rival empires =====
 function build(e,cls,t){const b=t.fac?.bays.findIndex(b=>!b);if(b===undefined||b<0||S.cr[e]<C[cls].cost)return false;S.cr[e]-=C[cls].cost;t.fac.bays[b]={c:cls,l:C[cls].wk};return true}
@@ -869,6 +874,7 @@ function showMap(){tRun=false;music("map");$("title").classList.add("hide");make
 async function practice(){if(!GL)return modal(`<h2>3D is not available</h2><p>This browser could not start WebGL, so only the map game works here.</p><button class="go" data-a="close">Close</button>`);tRun=false;S=null;const c=+$("pCls").value,f=mk(c),n=+$("pEn").value,lv=()=>clamp(c+(rnd(-2.4,2.4)|0),0,8),b={A:[f,...Array.from({length:+$("pAl").value},()=>mk(lv()))],D:Array.from({length:n},()=>mk(lv())),ae:0,de:1,me:0,diff:+$("sDiff").value,fort:+$("pFort").value,bio:+$("pBio").value,cap:+$("pFort").value?1:0,fac:0,name:"the field",prac:1,first:f};
  const r=await runBattle(b);showTitle();modal(`<h2>${r.win?"Battle won":"Battle lost"}</h2><p>${b.A.filter(u=>u.hp>0).length} of your ${b.A.length} machines survived. You left ${b.D.filter(u=>u.hp>0).length} of ${n} enemies standing.</p><div class="row"><button class="go" data-a="again">Fight again</button><button data-a="close">Title</button></div>`)}
 $("start").onclick=async()=>{if(mode==="prac")return practice();await doors(1);newGame({emp:$("sEmp").value,size:$("sSize").value,fog:$("sFog").value,diff:$("sDiff").value,mode});showMap();await doors(0)};
-$("resume").onclick=async()=>{const d=peek();if(!d)return;await doors(1);loadSave(d);showMap();await doors(0)};
+$("resume").onclick=async()=>{const d=peek();if(!d)return;await doors(1);let ok=usable(d);if(ok)try{loadSave(d);showMap()}catch(e){console.error(e);ok=false}
+ if(!ok){showTitle();modal(`<h2>This campaign cannot be opened</h2><p>The saved game is damaged. Start a new campaign to replace it.</p><button class="go" data-a="close">Close</button>`)}await doors(0)};
 addEventListener("resize",()=>{size();if(M&&S)fit()});document.fonts?.ready.then(()=>drawMap());showTitle();
 </script></body></html>
